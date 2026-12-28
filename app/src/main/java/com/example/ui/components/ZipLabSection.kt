@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BookmarkAdd
@@ -21,6 +25,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
@@ -69,6 +74,7 @@ fun ZipToApkLabSection(
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalIntegrityColors.current
+  val context = androidx.compose.ui.platform.LocalContext.current
 
   Column(
     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -81,22 +87,40 @@ fun ZipToApkLabSection(
       border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
       modifier = Modifier.fillMaxWidth(),
     ) {
-      Row(
-        verticalAlignment = Alignment.Top,
-        modifier = Modifier.padding(12.dp),
-      ) {
-        Icon(
-          imageVector = Icons.Filled.Info,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.padding(top = 2.dp).size(18.dp),
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-          text = "APK Lab turns any project .zip into a real APK in every supported way while keeping the full APK Build Kit guide intact: extract bundled .apk files offline with 1 tap, compile Android / Flutter / React Native source ZIPs via GitHub Actions in-app (then save, share, or scan in Virus Lab), or copy build-apk-local.sh and run zip2apk inside the built-in VM terminal.",
-          style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurface,
-        )
+      Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.Top) {
+          Icon(
+            imageVector = Icons.Filled.Info,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(top = 2.dp).size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = "APK Lab turns any project .zip into a real APK: extract bundled .apk files offline with 1 tap, compile Android / Flutter / React Native source ZIPs via GitHub Actions in-app, or copy build-apk-local.sh for Termux / Linux PC (use 'zip2apk' inside the built-in VM).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+          )
+        }
+        GuardOutlinedButton(
+          onClick = {
+            val url = "https://github.com/settings/tokens/new?scopes=repo,workflow&description=DeviceGuard-APK-Builder"
+            runCatching {
+              context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+              )
+            }.onFailure {
+              Toast.makeText(context, "Open github.com/settings/tokens in your browser.", Toast.LENGTH_SHORT).show()
+            }
+          },
+          modifier = Modifier.fillMaxWidth().testTag("zip_intro_github_token_button"),
+        ) {
+          Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          ButtonLabel("Get Free GitHub APK Builder Token")
+          Spacer(modifier = Modifier.width(4.dp))
+          Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+        }
       }
     }
 
@@ -155,15 +179,6 @@ fun ZipToApkLabSection(
         }
       }
     }
-
-    SavedApkProjectsCard(
-      projects = savedProjects,
-      onLoadProject = onLoadSavedProject,
-      onSendToVm = onSendSavedProjectToVm,
-      onSaveCopy = onExportSavedProject,
-      onShareProject = onShareSavedProject,
-      onDeleteProject = onDeleteSavedProject,
-    )
 
     if (analysis != null) {
       val badgeColor = if (analysis.readyForBuild) palette.pass else palette.fail
@@ -344,5 +359,16 @@ fun ZipToApkLabSection(
         onCopyTermuxScript = onCopyTermuxScript,
       )
     }
+
+    SavedApkProjectsCard(
+      projects = savedProjects,
+      activeProjectSha256 = analysis?.sha256,
+      isAnalyzing = isAnalyzing,
+      onLoadProject = onLoadSavedProject,
+      onSendToVm = onSendSavedProjectToVm,
+      onSaveCopy = onExportSavedProject,
+      onShareProject = onShareSavedProject,
+      onDeleteProject = onDeleteSavedProject,
+    )
   }
 }

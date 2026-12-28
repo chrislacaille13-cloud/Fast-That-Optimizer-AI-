@@ -708,6 +708,13 @@ private fun DeviceGuardApp(
               onCopyCommand = { label, cmd -> viewModel.copyText(label, cmd, copiedCommandMsg) },
               onOpenSecurityLab = openLab,
               onOpenSettings = openSettings,
+              onSendZipToApkLab = { zipFile ->
+                labViewModel.analyzeZipProject(android.net.Uri.fromFile(zipFile))
+                openLab(LabTab.ZIP_TO_APK)
+              },
+              onShareFile = { file, mime, subject ->
+                appContainer.remediationExecutor.shareFile(file, mime, subject)
+              },
               onBack = navigateBack,
               resetTick = tabResetTicks[DeviceGuardTab.VM] ?: 0,
             )
@@ -742,6 +749,7 @@ private fun DeviceGuardApp(
                 virusContextProvider = labViewModel::latestThreatContext,
                 zipContextProvider = labViewModel::latestZipContext,
                 onSelectMode = aiViewModel::selectMode,
+                onSelectBuildStack = aiViewModel::selectBuildStack,
                 onSelectAspect = aiViewModel::selectAspect,
                 onDraftChange = aiViewModel::updateDraft,
                 onSend = { aiViewModel.sendMessage() },

@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -73,6 +74,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -80,16 +82,21 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.builder.ApkDownloadHelper
 import com.example.core.vm.TerminalLineKind
 import com.example.core.vm.VmCommandExecutor
 import com.example.core.vm.VmFileInspection
 import com.example.core.vm.VmFsEntry
 import com.example.core.vm.VmInstance
+import com.example.core.vm.VmOneTapApkBuilder
+import com.example.core.vm.VmOneTapApkResult
 import com.example.core.vm.VmProfileType
+import com.example.core.vm.VmSandboxZipRef
 import com.example.core.vm.VmSessionState
 import com.example.core.vm.VmSnapshotInfo
 import com.example.core.vm.VmWorkspaceManager
 import com.example.ui.theme.LocalIntegrityColors
+import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -110,7 +117,10 @@ fun BuiltInVmWorkspaceSection(
   onCopyText: (String, String) -> Unit,
   resetTick: Int,
   onOpenSetupKits: () -> Unit = {},
+  onSendZipToApkLab: ((File) -> Unit)? = null,
+  onShareFile: ((File, String, String) -> Unit)? = null,
 ) {
+  val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val palette = LocalIntegrityColors.current
 
@@ -127,10 +137,17 @@ fun BuiltInVmWorkspaceSection(
   var statusBanner by remember { mutableStateOf<String?>(null) }
   var busy by remember { mutableStateOf(false) }
 
+  // One-Tap VM APK Builder state
+  var sandboxZips by remember { mutableStateOf<List<VmSandboxZipRef>>(emptyList()) }
+  var isOneTapBuilding by remember { mutableStateOf(false) }
+  var oneTapResult by remember { mutableStateOf<VmOneTapApkResult?>(null) }
+  var oneTapError by remember { mutableStateOf<String?>(null) }
+
   suspend fun reloadInstances(keepSelectedId: String? = activeVmId) {
     val loaded = workspaceManager.loadInstances()
     instances.clear()
     instances.addAll(loaded)
+    sandboxZips = VmOneTapApkBuilder.findSandboxZips(workspaceManager, loaded)
     if (keepSelectedId != null && loaded.any { it.id == keepSelectedId }) {
       activeVmId = keepSelectedId
     } else if (activeVmId != null && loaded.none { it.id == activeVmId }) {
@@ -179,6 +196,33 @@ fun BuiltInVmWorkspaceSection(
             statusBanner = "Import failed: ${err.message}"
           }
         busy = false
+      }
+    }
+  }
+
+  val oneTapZipLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.OpenDocument(),
+  ) { uri: Uri? ->
+    if (uri != null) {
+      scope.launch {
+        isOneTapBuilding = true
+        oneTapError = null
+        val targetVm = instances.firstOrNull { it.id == activeVmId }
+          ?: instances.firstOrNull { it.profile == VmProfileType.ANDROID }
+          ?: instances.firstOrNull()
+          ?: workspaceManager.loadInstances().first()
+        val booted = workspaceManager.setRunning(targetVm.id, true) ?: targetVm
+        VmOneTapApkBuilder.runFromUri(workspaceManager, booted, uri)
+          .onSuccess { res ->
+            oneTapResult = res
+            statusBanner = res.summaryText
+            reloadInstances(activeVmId)
+            if (activeVmId == booted.id) refreshVmDetails(booted.id)
+          }
+          .onFailure { err ->
+            oneTapError = err.message ?: "Could not process ZIP inside VM."
+          }
+        isOneTapBuilding = false
       }
     }
   }
@@ -245,6 +289,90 @@ fun BuiltInVmWorkspaceSection(
           }
         }
       }
+    }
+
+    // One-Tap VM APK Builder Card (always accessible before booting a VM)
+    if (activeInstance == null) {
+      VmOneTapApkCard(
+        isBuilding = isOneTapBuilding,
+        sandboxZips = sandboxZips,
+        result = oneTapResult,
+        errorMessage = oneTapError,
+        onPickAndBuildZip = {
+          oneTapError = null
+          oneTapZipLauncher.launch(arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream", "*/*"))
+        },
+        onQuickBuildSandboxZip = { zipRef ->
+          scope.launch {
+            isOneTapBuilding = true
+            oneTapError = null
+            val targetVm = instances.firstOrNull { it.id == zipRef.vmId }
+              ?: workspaceManager.loadInstances().firstOrNull { it.id == zipRef.vmId }
+              ?: instances.first()
+            val booted = workspaceManager.setRunning(targetVm.id, true) ?: targetVm
+            VmOneTapApkBuilder.runFromZipFile(workspaceManager, booted, zipRef.file)
+              .onSuccess { res ->
+                oneTapResult = res
+                statusBanner = res.summaryText
+                reloadInstances(activeVmId)
+              }
+              .onFailure { err ->
+                oneTapError = err.message ?: "Could not process ${zipRef.fileName}."
+              }
+            isOneTapBuilding = false
+          }
+        },
+        onSendZipToApkLab = onSendZipToApkLab,
+        onCopyScript = onCopyText,
+        onInspectApk = { res, apk ->
+          scope.launch {
+            workspaceManager.inspectVirtualFile(res.vmId, "/", apk.virtualPath)
+              .onSuccess { inspectedFile = it }
+              .onFailure { oneTapError = it.message }
+          }
+        },
+        onDownloadApk = { apk ->
+          scope.launch {
+            ApkDownloadHelper.saveToDownloads(context, apk.file, apk.name)
+              .onSuccess { res ->
+                statusBanner = "Downloaded to ${res.displayPath}"
+                Toast.makeText(context, "Saved to ${res.displayPath}", Toast.LENGTH_LONG).show()
+              }
+              .onFailure { err ->
+                val msg = if (err.message == "USE_SAF_PICKER") {
+                  "Use Share to save on older Android versions."
+                } else {
+                  "Download failed: ${err.message}"
+                }
+                oneTapError = msg
+              }
+          }
+        },
+        onShareApk = { apk ->
+          if (onShareFile != null) {
+            scope.launch {
+              runCatching {
+                val cached = VmOneTapApkBuilder.copyForSharing(context, apk.file)
+                onShareFile(cached, "application/vnd.android.package-archive", apk.name)
+              }.onFailure { oneTapError = "Could not share APK: ${it.message}" }
+            }
+          }
+        },
+        onOpenVmFiles = { vmId ->
+          scope.launch {
+            workspaceManager.setRunning(vmId, true)
+            activeVmId = vmId
+            browserPath = "/apps"
+            activeSubTab = ActiveVmSubTab.FILES
+            reloadInstances(vmId)
+            refreshVmDetails(vmId)
+          }
+        },
+        onDismissResult = {
+          oneTapResult = null
+          oneTapError = null
+        },
+      )
     }
 
     // Active VM Console view OR Machine List

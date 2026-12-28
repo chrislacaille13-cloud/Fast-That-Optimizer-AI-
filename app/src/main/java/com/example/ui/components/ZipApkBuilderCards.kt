@@ -55,6 +55,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -66,10 +68,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.core.builder.ApkDownloadHelper
 import com.example.core.builder.BuiltApkArtifact
 import com.example.core.builder.ZipProjectAnalysis
 import com.example.ui.theme.LocalIntegrityColors
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 private const val GITHUB_CLASSIC_TOKEN_URL =
   "https://github.com/settings/tokens/new?scopes=repo,workflow&description=DeviceGuard-APK-Builder"
@@ -345,8 +349,60 @@ fun ZipApkBuilderCards(
             }
           }
 
+          val downloadScope = rememberCoroutineScope()
+          var isDownloading by remember(builtApk.apkFile.absolutePath) { mutableStateOf(false) }
+          var downloadedPath by remember(builtApk.apkFile.absolutePath) { mutableStateOf<String?>(null) }
+
+          GuardButton(
+            onClick = {
+              isDownloading = true
+              downloadScope.launch {
+                ApkDownloadHelper.saveToDownloads(context, builtApk.apkFile, builtApk.fileName)
+                  .onSuccess { res ->
+                    downloadedPath = res.displayPath
+                    Toast.makeText(context, "Saved to ${res.displayPath}", Toast.LENGTH_LONG).show()
+                  }
+                  .onFailure { err ->
+                    if (err.message == "USE_SAF_PICKER") {
+                      onSaveBuiltApk()
+                    } else {
+                      Toast.makeText(context, err.localizedMessage ?: "Download failed — try Save As.", Toast.LENGTH_LONG).show()
+                    }
+                  }
+                isDownloading = false
+              }
+            },
+            enabled = !isDownloading,
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("zip_download_built_apk_button"),
+          ) {
+            if (isDownloading) {
+              CircularProgressIndicator(
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(16.dp),
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              ButtonLabel("Downloading to Downloads…")
+            } else {
+              Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              ButtonLabel(if (downloadedPath != null) "Downloaded ✓ (Tap to save again)" else "Download APK")
+            }
+          }
+
+          if (downloadedPath != null) {
+            Text(
+              text = "Saved to: $downloadedPath",
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.SemiBold,
+              color = palette.pass,
+            )
+          }
+
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            GuardButton(
+            GuardOutlinedButton(
               onClick = onSaveBuiltApk,
               modifier = Modifier
                 .weight(1f)
@@ -354,7 +410,7 @@ fun ZipApkBuilderCards(
             ) {
               Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
-              ButtonLabel("Save .apk")
+              ButtonLabel("Save As…")
             }
             GuardOutlinedButton(
               onClick = onShareBuiltApk,

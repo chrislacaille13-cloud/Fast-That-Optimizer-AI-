@@ -799,7 +799,11 @@ private fun VmEmulatorChassis(
                         }
                       },
                       onDeepProbe = { path ->
-                        val cmd = if (path.lowercase(Locale.US).endsWith(".zip")) "zip2apk $path" else "apkprobe $path"
+                        val cmd = when {
+                          path.isBlank() -> "zip2apk"
+                          path.lowercase(Locale.US).endsWith(".zip") -> "zip2apk $path"
+                          else -> "apkprobe $path"
+                        }
                         onRunCommand(cmd)
                         openApp(EmulatorAppId.TERMINAL)
                       },
@@ -1634,6 +1638,18 @@ private fun EmulatorApkLabApp(
       Icon(Icons.Filled.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp))
       Spacer(Modifier.width(6.dp))
       ButtonLabel("Import APK / ZIP into /apps")
+    }
+
+    val latestZip = sandboxApks.firstOrNull { it.name.lowercase(Locale.US).endsWith(".zip") }
+    GuardOutlinedButton(
+      onClick = { onDeepProbe(latestZip?.virtualPath ?: "") },
+      modifier = Modifier
+        .fillMaxWidth()
+        .testTag("emu_apk_lab_one_tap_zip2apk"),
+    ) {
+      Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+      Spacer(Modifier.width(6.dp))
+      ButtonLabel(if (latestZip != null) "1-Tap Build: ${latestZip.name}" else "1-Tap zip2apk Scan")
     }
 
     Text(

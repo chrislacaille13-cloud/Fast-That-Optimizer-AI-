@@ -1,9 +1,13 @@
 package com.example.ui.screens
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.speech.RecognizerIntent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -33,8 +37,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.AttachFile
@@ -51,9 +58,11 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -87,6 +96,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.core.ai.AppBuildStack
 import com.example.data.local.AiConversationEntity
 import com.example.data.local.AiMessageEntity
 import com.example.ui.AiStudioMode
@@ -97,8 +107,17 @@ import com.example.ui.components.ButtonLabel
 import com.example.ui.components.GuardButton
 import com.example.ui.components.GuardIconButton
 import com.example.ui.components.GuardOutlinedButton
+import com.example.ui.components.GuardTextButton
+import com.example.ui.components.InAppWebPreviewDialog
 import com.example.ui.theme.LocalIntegrityColors
 import java.io.File
+
+private data class BuildZipCardInfo(
+  val zipPath: String,
+  val appName: String,
+  val fileCount: Int,
+  val stack: AppBuildStack,
+)
 
 @Composable
 fun AiStudioScreen(
@@ -109,6 +128,7 @@ fun AiStudioScreen(
   virusContextProvider: () -> String?,
   zipContextProvider: () -> String?,
   onSelectMode: (AiStudioMode) -> Unit,
+  onSelectBuildStack: (AppBuildStack) -> Unit = {},
   onSelectAspect: (ImageAspectChoice) -> Unit,
   onDraftChange: (String) -> Unit,
   onSend: () -> Unit,
@@ -149,6 +169,7 @@ fun AiStudioScreen(
   var showAttachMenu by remember { mutableStateOf(false) }
   var showTrainBrainDialog by remember { mutableStateOf(false) }
   var showOnlineAiDialog by remember { mutableStateOf(false) }
+  var previewWebTarget by remember { mutableStateOf<Pair<File, String>?>(null) }
   var pendingSaveZipPath by remember { mutableStateOf<String?>(null) }
   val listState = rememberLazyListState()
 
@@ -382,11 +403,80 @@ fun AiStudioScreen(
                 color = MaterialTheme.colorScheme.onBackground,
               )
               Text(
-                text = "Tap to synthesize complete Android Compose .zip projects & send to APK Lab.",
+                text = "Tap to build In-App Web/PWA, Android Gradle, Flutter, or React Native projects.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
+          }
+        }
+      }
+
+      // App Build Stack picker when in Full App Builder mode (defaults to In-App Web / PWA)
+      if (uiState.activeMode == AiStudioMode.APP_BUILDER) {
+        Surface(
+          color = MaterialTheme.colorScheme.surfaceContainerLow,
+          shape = RoundedCornerShape(14.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .testTag("ai_build_stack_card"),
+        ) {
+          Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Text(
+                text = "App Engine / Stack",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              Surface(
+                color = if (uiState.selectedBuildStack.isInAppCompatible) palette.passContainer else MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(8.dp),
+              ) {
+                Text(
+                  text = uiState.selectedBuildStack.badge,
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.SemiBold,
+                  color = if (uiState.selectedBuildStack.isInAppCompatible) palette.pass else MaterialTheme.colorScheme.onSecondaryContainer,
+                  modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+              }
+            }
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            ) {
+              AppBuildStack.entries.forEach { stack ->
+                FilterChip(
+                  selected = uiState.selectedBuildStack == stack,
+                  onClick = { onSelectBuildStack(stack) },
+                  label = {
+                    Text(
+                      text = stack.shortLabel,
+                      style = MaterialTheme.typography.labelSmall,
+                      fontWeight = if (uiState.selectedBuildStack == stack) FontWeight.Bold else FontWeight.Normal,
+                    )
+                  },
+                  modifier = Modifier.testTag("ai_stack_${stack.id}"),
+                )
+              }
+            }
+            Text(
+              text = uiState.selectedBuildStack.description,
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
           }
         }
       }
@@ -483,6 +573,7 @@ fun AiStudioScreen(
             },
             onSaveBuildZipToLibrary = onSaveProjectToLibrary,
             onAuditBuildZip = onAuditGeneratedZip,
+            onRunInApp = { file, appName -> previewWebTarget = file to appName },
           )
         }
 
@@ -740,6 +831,14 @@ fun AiStudioScreen(
       onDismiss = { showOnlineAiDialog = false },
     )
   }
+
+  previewWebTarget?.let { (zipFile, appName) ->
+    InAppWebPreviewDialog(
+      zipFile = zipFile,
+      appName = appName,
+      onDismiss = { previewWebTarget = null },
+    )
+  }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -752,16 +851,40 @@ private fun OnlineAiConfigDialog(
   onSave: (Boolean, String, String) -> Unit,
   onDismiss: () -> Unit,
 ) {
+  val context = androidx.compose.ui.platform.LocalContext.current
+  val freeKeyUrl = "https://aistudio.google.com/apikey"
   var isEnabled by remember(enabled) { mutableStateOf(enabled) }
   var apiKey by remember(initialApiKey) { mutableStateOf(initialApiKey) }
   var model by remember(initialModel) { mutableStateOf(initialModel.ifBlank { "gemini-2.5-flash" }) }
+  var showSetupHelp by remember { mutableStateOf(initialApiKey.isBlank()) }
   val palette = LocalIntegrityColors.current
+
+  val openFreeKeyPage: () -> Unit = {
+    runCatching {
+      context.startActivity(
+        Intent(Intent.ACTION_VIEW, Uri.parse(freeKeyUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+      )
+    }.onFailure {
+      val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+      cm?.setPrimaryClip(ClipData.newPlainText("Gemini API Key URL", freeKeyUrl))
+      Toast.makeText(context, "Could not open browser. Link copied instead!", Toast.LENGTH_SHORT).show()
+    }
+  }
+
+  val copyFreeKeyLink = {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    cm?.setPrimaryClip(ClipData.newPlainText("Gemini API Key URL", freeKeyUrl))
+    Toast.makeText(context, "Google AI Studio link copied!", Toast.LENGTH_SHORT).show()
+  }
 
   AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text("Optional Online AI Boost (OFF by Default)") },
     text = {
-      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
         Text(
           text = "Offline Neural AI works with zero keys. Turn this ON only if you want optional cloud Gemini responses & custom multi-file App Builder generation. Uses pure HTTPS with zero Firebase so GitHub APK builds stay 100% clean.",
           style = MaterialTheme.typography.bodySmall,
@@ -775,7 +898,7 @@ private fun OnlineAiConfigDialog(
             modifier = Modifier.fillMaxWidth(),
           ) {
             Text(
-              text = "App Offline Mode is currently ON — outbound Online AI calls stay blocked until Offline Mode is turned off.",
+              text = "App Offline Mode is currently ON — outbound Online AI calls stay blocked until Offline Mode is turned off in Settings.",
               style = MaterialTheme.typography.labelSmall,
               color = palette.warn,
               modifier = Modifier.padding(10.dp),
@@ -806,12 +929,75 @@ private fun OnlineAiConfigDialog(
         OutlinedTextField(
           value = apiKey,
           onValueChange = { apiKey = it },
-          label = { Text("Gemini API Key (Stored Locally)") },
+          label = { Text("Free Gemini API Key (Stored Locally)") },
           placeholder = { Text("AIza...") },
           singleLine = true,
           visualTransformation = PasswordVisualTransformation(),
           modifier = Modifier.fillMaxWidth().testTag("online_ai_key_input"),
         )
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          GuardOutlinedButton(
+            onClick = openFreeKeyPage,
+            modifier = Modifier.weight(1f).testTag("online_ai_get_free_key_button"),
+          ) {
+            Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            ButtonLabel("Get Free Key")
+            Spacer(Modifier.width(4.dp))
+            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+          }
+          GuardTextButton(
+            onClick = { showSetupHelp = !showSetupHelp },
+            modifier = Modifier.testTag("online_ai_setup_help_button"),
+          ) {
+            Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            ButtonLabel(if (showSetupHelp) "Hide Help" else "Setup Help")
+          }
+        }
+        if (showSetupHelp) {
+          Surface(
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+              Text(
+                text = "How to Get a Free Gemini API Key (2 min)",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              Text(
+                text = "1. Tap \"Get Free Key\" above to open aistudio.google.com/apikey.\n" +
+                  "2. Sign in with any Google account (no credit card needed for the free tier).\n" +
+                  "3. Click \"Create API key\" → choose a project → copy the key starting with AIza…\n" +
+                  "4. Paste it above, flip \"Enable Online AI Boost\" ON, pick gemini-2.5-flash (fastest free tier), and tap Save.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GuardOutlinedButton(
+                  onClick = copyFreeKeyLink,
+                  modifier = Modifier.testTag("online_ai_copy_link_button"),
+                ) {
+                  Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                  Spacer(Modifier.width(4.dp))
+                  ButtonLabel("Copy Link")
+                }
+              }
+              Text(
+                text = "Tip: If you see HTTP 429 (rate limit), wait a minute or switch to gemini-2.5-flash. Your key stays strictly on this device. Never share it.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
         Text("Model:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           listOf("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash").forEach { m ->
@@ -955,6 +1141,7 @@ private fun AiMessageBubble(
   onShareBuildZip: (File, String) -> Unit = { _, _ -> },
   onSaveBuildZipToLibrary: (File, String) -> Unit = { _, _ -> },
   onAuditBuildZip: (File) -> Unit = {},
+  onRunInApp: (File, String) -> Unit = { _, _ -> },
 ) {
   val palette = LocalIntegrityColors.current
   val isUser = message.role == "user"
@@ -962,10 +1149,12 @@ private fun AiMessageBubble(
     val raw = message.attachmentSummary
     if (raw != null && raw.startsWith("BUILD_ZIP::")) {
       val parts = raw.split("::")
-      val zipPath = parts.getOrNull(1).orEmpty()
-      val appName = parts.getOrNull(2).orEmpty().ifBlank { "GeneratedApp" }
-      val fileCount = parts.getOrNull(3)?.toIntOrNull() ?: 0
-      Triple(zipPath, appName, fileCount)
+      BuildZipCardInfo(
+        zipPath = parts.getOrNull(1).orEmpty(),
+        appName = parts.getOrNull(2).orEmpty().ifBlank { "GeneratedApp" },
+        fileCount = parts.getOrNull(3)?.toIntOrNull() ?: 0,
+        stack = AppBuildStack.fromId(parts.getOrNull(4)),
+      )
     } else null
   }
 
@@ -1031,7 +1220,10 @@ private fun AiMessageBubble(
         )
 
         if (buildInfo != null) {
-          val (zipPath, appName, fileCount) = buildInfo
+          val zipPath = buildInfo.zipPath
+          val appName = buildInfo.appName
+          val fileCount = buildInfo.fileCount
+          val stack = buildInfo.stack
           val zipFile = File(zipPath)
           if (zipFile.exists()) {
             Surface(
@@ -1045,7 +1237,7 @@ private fun AiMessageBubble(
                   Icon(Icons.Filled.FolderZip, contentDescription = null, tint = palette.pass, modifier = Modifier.size(18.dp))
                   Spacer(Modifier.width(6.dp))
                   Text(
-                    text = "$appName • Full Gradle Project ($fileCount files)",
+                    text = "$appName • ${stack.label} ($fileCount files)",
                     style = MaterialTheme.typography.labelLarge,
                     color = palette.pass,
                   )
@@ -1054,6 +1246,16 @@ private fun AiMessageBubble(
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
                   verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                  if (stack.isInAppCompatible) {
+                    GuardButton(
+                      onClick = { onRunInApp(zipFile, appName) },
+                      modifier = Modifier.testTag("ai_run_in_app_button"),
+                    ) {
+                      Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                      Spacer(Modifier.width(4.dp))
+                      ButtonLabel("Run In-App")
+                    }
+                  }
                   GuardButton(
                     onClick = { onSaveBuildZip(zipPath, appName) },
                     modifier = Modifier.testTag("ai_save_build_zip_button"),

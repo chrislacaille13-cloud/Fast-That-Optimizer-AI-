@@ -13,6 +13,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.core.ai.AppBuildStack
 import com.example.core.ai.OfflineAiEngine
 import com.example.core.ai.OfflineAppProjectBuilder
 import com.example.core.ai.OfflineArtSynth
@@ -49,6 +50,7 @@ private const val MAX_IMAGE_DIM_PX = 1280
 data class AiStudioUiState(
   val activeConversationId: Long? = null,
   val activeMode: AiStudioMode = AiStudioMode.PRIVATE_CHAT,
+  val selectedBuildStack: AppBuildStack = AppBuildStack.WEB_IN_APP,
   val aspectChoice: ImageAspectChoice = ImageAspectChoice.SQUARE,
   val isGenerating: Boolean = false,
   val isGeneratingImage: Boolean = false,
@@ -125,6 +127,10 @@ class AiStudioViewModel(
 
   fun selectAspect(choice: ImageAspectChoice) {
     _uiState.update { it.copy(aspectChoice = choice) }
+  }
+
+  fun selectBuildStack(stack: AppBuildStack) {
+    _uiState.update { it.copy(selectedBuildStack = stack) }
   }
 
   fun updateDraft(text: String) {
@@ -433,10 +439,18 @@ class AiStudioViewModel(
 
         if (canUseOnline) {
           _uiState.update { it.copy(streamingText = "Contacting optional Online AI (${settings.onlineAiModel})…") }
+          val stackSystemSuffix = if (mode == AiStudioMode.APP_BUILDER) {
+            when (stateSnapshot.selectedBuildStack) {
+              AppBuildStack.WEB_IN_APP -> "\nTARGET STACK: In-App Web / PWA (HTML/CSS/JS). Output files using === FILE: index.html ===, === FILE: styles.css ===, === FILE: app.js ===. Make it clean, dark-mode, responsive, mobile-friendly, and 100% offline with zero CDN dependencies."
+              AppBuildStack.GRADLE_COMPOSE -> "\nTARGET STACK: Native Android Kotlin + Jetpack Compose Gradle project. Output === FILE: app/src/main/java/.../MainActivity.kt === with Material 3."
+              AppBuildStack.FLUTTER -> "\nTARGET STACK: Flutter (Dart Material 3). Output === FILE: pubspec.yaml === and === FILE: lib/main.dart ===."
+              AppBuildStack.REACT_NATIVE -> "\nTARGET STACK: React Native / Expo. Output === FILE: package.json === and === FILE: App.js ===."
+            }
+          } else ""
           val onlineRes = onlineAiClient.generateContent(
             apiKey = settings.onlineAiApiKey,
             model = settings.onlineAiModel,
-            systemInstruction = mode.systemInstruction,
+            systemInstruction = mode.systemInstruction + stackSystemSuffix,
             prompt = buildString {
               if (!stateSnapshot.liveDeviceSummary.isNullOrBlank()) {
                 appendLine("[Host Telemetry: ${stateSnapshot.liveDeviceSummary}]")
@@ -450,10 +464,10 @@ class AiStudioViewModel(
             val res = onlineRes.getOrThrow()
             if (mode == AiStudioMode.APP_BUILDER) {
               val project = withContext(Dispatchers.IO) {
-                appProjectBuilder.packageOnlineResponseIntoZip(displayUserText, res.text)
+                appProjectBuilder.packageOnlineResponseIntoZip(displayUserText, res.text, stateSnapshot.selectedBuildStack)
               }
               modelContent = "[Online AI (${res.modelUsed}) • ${res.latencyMs}ms]\n\n${project.summaryMarkdown}"
-              buildTag = "BUILD_ZIP::${project.zipFile.absolutePath}::${project.appName}::${project.filePaths.size}"
+              buildTag = "BUILD_ZIP::${project.zipFile.absolutePath}::${project.appName}::${project.filePaths.size}::${project.stack.id}"
             } else {
               modelContent = "[Online AI (${res.modelUsed}) • ${res.latencyMs}ms]\n\n${res.text}"
             }
@@ -469,12 +483,13 @@ class AiStudioViewModel(
             prompt = fullPrompt,
             historyPairs = historyPairs,
             liveDeviceSummary = stateSnapshot.liveDeviceSummary,
+            appBuildStack = stateSnapshot.selectedBuildStack,
           ) { partial ->
             _uiState.update { it.copy(streamingText = partial) }
           }
           modelContent = response.text
           response.generatedProject?.let { project ->
-            buildTag = "BUILD_ZIP::${project.zipFile.absolutePath}::${project.appName}::${project.filePaths.size}"
+            buildTag = "BUILD_ZIP::${project.zipFile.absolutePath}::${project.appName}::${project.filePaths.size}::${project.stack.id}"
           }
         }
 

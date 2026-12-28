@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.core.ai.AppBuildStack
 import com.example.core.ai.OfflineAppProjectBuilder
 import com.example.data.PerformanceMode
 import com.example.data.UserSettings
@@ -39,7 +40,7 @@ class ExampleRobolectricTest {
   fun `offline app builder writes complete Gradle and GitHub APK project zip`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val builder = OfflineAppProjectBuilder(context)
-    val generated = builder.buildFullProjectZip("Build a Battery Health Monitor with alerts")
+    val generated = builder.buildFullProjectZip("Build a Battery Health Monitor with alerts", AppBuildStack.GRADLE_COMPOSE)
 
     assertTrue("Generated ZIP file should exist", generated.zipFile.exists())
     assertTrue("Generated ZIP should be non-empty", generated.zipFile.length() > 1024)
@@ -47,6 +48,7 @@ class ExampleRobolectricTest {
     ZipFile(generated.zipFile).use { zip ->
       val entries = zip.entries().asSequence().map { it.name }.toSet()
       assertTrue(entries.contains("app/build.gradle.kts"))
+      assertTrue(entries.contains("gradle.properties"))
       assertTrue(entries.contains("app/src/main/AndroidManifest.xml"))
       assertTrue(entries.contains("gradle/libs.versions.toml"))
       assertTrue(entries.contains(".github/workflows/build-apk.yml"))
@@ -68,12 +70,30 @@ class ExampleRobolectricTest {
       ```
     """.trimIndent()
 
-    val packaged = builder.packageOnlineResponseIntoZip("Build a custom tracker", fakeModelOutput)
+    val packaged = builder.packageOnlineResponseIntoZip("Build a custom tracker", fakeModelOutput, AppBuildStack.GRADLE_COMPOSE)
     ZipFile(packaged.zipFile).use { zip ->
       val entries = zip.entries().asSequence().map { it.name }.toSet()
       assertTrue(entries.contains("app/src/main/java/com/custom/app/MainActivity.kt"))
       assertTrue(entries.contains(".github/workflows/build-apk.yml"))
       assertTrue(entries.contains("app/build.gradle.kts"))
+    }
+  }
+
+  @Test
+  fun `default offline app builder produces in-app compatible web pwa zip`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val builder = OfflineAppProjectBuilder(context)
+    val generated = builder.buildFullProjectZip("Build a quick notes app")
+
+    assertEquals(AppBuildStack.WEB_IN_APP, generated.stack)
+    assertTrue(generated.zipFile.exists())
+    ZipFile(generated.zipFile).use { zip ->
+      val entries = zip.entries().asSequence().map { it.name }.toSet()
+      assertTrue(entries.contains("index.html"))
+      assertTrue(entries.contains("styles.css"))
+      assertTrue(entries.contains("app.js"))
+      assertTrue(entries.contains("manifest.json"))
+      assertTrue(entries.contains("preview_bundle.html"))
     }
   }
 }

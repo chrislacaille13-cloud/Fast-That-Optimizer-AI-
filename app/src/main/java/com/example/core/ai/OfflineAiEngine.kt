@@ -85,7 +85,7 @@ class OfflineAiEngine(private val context: Context) {
 
   suspend fun ensureInitialized() = withContext(Dispatchers.IO) {
     if (initialized) return@withContext
-    builtInChunks = BuiltInKnowledgeSeed.map { (domain, title, body) ->
+    builtInChunks = OfflineKnowledgePack.entries.map { (domain, title, body) ->
       buildChunk(id = "builtin_${title.hashCode()}", domain = domain, title = title, body = body, isUser = false)
     }
     userChunks = loadUserChunksLocked().toMutableList()
@@ -146,32 +146,42 @@ class OfflineAiEngine(private val context: Context) {
     prompt: String,
     historyPairs: List<Pair<String, String>>,
     liveDeviceSummary: String? = null,
+    appBuildStack: AppBuildStack = AppBuildStack.WEB_IN_APP,
     onStreamChunk: (suspend (String) -> Unit)? = null,
   ): OfflineAiResponse = withContext(Dispatchers.IO) {
     ensureInitialized()
     val t0 = System.currentTimeMillis()
     val cleanPrompt = prompt.trim()
 
+    // Resolve short follow-up prompts ("tell me more", "why?", "steps?", "eli5") using recent chat history
+    val isFollowUp = OfflineReasoningHelpers.isFollowUpPrompt(cleanPrompt) && historyPairs.isNotEmpty()
+    val effectiveQuery = if (isFollowUp) {
+      val prevUser = historyPairs.lastOrNull { it.first.isNotBlank() }?.first.orEmpty()
+      "$prevUser $cleanPrompt".trim()
+    } else {
+      cleanPrompt
+    }
+
     // 1. Classify intent using softmax weighted feature scoring
-    val (intent, confidence) = classifyIntent(modeId, cleanPrompt)
+    val (intent, confidence) = classifyIntent(modeId, effectiveQuery)
 
     // 2. Hybrid Vector + BM25 search across built-in corpus, user-trained memory, and live history
-    val queryTokens = tokenize(cleanPrompt)
+    val queryTokens = tokenize(effectiveQuery)
     val queryVec = embedTokens(queryTokens)
     val allChunks = builtInChunks + userChunks
     val scored = allChunks.map { chunk ->
       val cosScore = cosine(queryVec, chunk.vector)
       val bm25 = bm25Score(queryTokens, chunk)
-      val userBoost = if (chunk.isUserTrained) 0.10f else 0f
-      val combined = cosScore * 0.62f + (bm25 / (bm25 + 2.5f)) * 0.38f + userBoost
+      val userBoost = if (chunk.isUserTrained) 0.12f else 0f
+      val combined = cosScore * 0.58f + (bm25 / (bm25 + 2.2f)) * 0.42f + userBoost
       Triple(chunk, combined, cosScore) to bm25
     }.sortedByDescending { it.first.second }
 
-    // Strict relevance gate: prevent cos=0.12 noise from leaking into answers
+    // Strict relevance gate: prevent unrelated low-similarity noise from leaking into answers
     val topMatches = scored
       .filter { (triple, bm25) ->
         val (chunk, _, cos) = triple
-        cos >= 0.28f || (chunk.isUserTrained && cos >= 0.22f) || (bm25 >= 2.2f && cos >= 0.20f)
+        cos >= 0.24f || (chunk.isUserTrained && cos >= 0.19f) || (bm25 >= 2.0f && cos >= 0.16f)
       }
       .take(4)
       .map { (triple, _) -> triple.first to triple.second }
@@ -187,7 +197,7 @@ class OfflineAiEngine(private val context: Context) {
       ReasoningIntent.TEXT_SUMMARIZER -> summarizeWithTextRank(cleanPrompt)
       ReasoningIntent.SECURITY_TRIAGE -> triageSecurityEvidence(cleanPrompt, liveDeviceSummary, topMatches.map { it.first })
       ReasoningIntent.APP_ARCHITECT -> {
-        val project = appBuilder.buildFullProjectZip(cleanPrompt)
+        val project = appBuilder.buildFullProjectZip(cleanPrompt, appBuildStack)
         builtProject = project
         project.summaryMarkdown
       }
@@ -258,11 +268,13 @@ class OfflineAiEngine(private val context: Context) {
     val isAuditStatusQuery = Regex("""\b(audit|score|trust score|my phone|my device|fail|warn|caution)\b""")
       .containsMatchIn(lower)
 
-    // Symbolic math detection
+    // Symbolic math, unit conversion, and percentage/finance detection
     val hasMathOps = Regex("""\d+\s*[\+\-\*\/\^%]\s*\d+""").containsMatchIn(lower) ||
-      Regex("""\b(sqrt|sin|cos|tan|log|ln|solve|factor|entropy|hex|binary|convert)\b""").containsMatchIn(lower) ||
+      Regex("""\d+(?:\.\d+)?\s*(?:°?[a-z/]+)\s+(?:to|in|into)\s+(?:°?[a-z/]+)""").containsMatchIn(lower) ||
+      Regex("""\b(sqrt|sin|cos|tan|log|ln|solve|factor|entropy|hex|binary|convert|tip|compound|percent)\b""").containsMatchIn(lower) ||
+      Regex("""\d+(?:\.\d+)?\s*%\s*(?:of|tip)\b""").containsMatchIn(lower) ||
       Regex("""^\s*[0-9x\+\-\*\/\^\(\)\.\s=]+$""").matches(lower)
-    if (hasMathOps) scores[ReasoningIntent.MATH_SOLVER] = (scores[ReasoningIntent.MATH_SOLVER] ?: 0f) + 2.8f
+    if (hasMathOps) scores[ReasoningIntent.MATH_SOLVER] = (scores[ReasoningIntent.MATH_SOLVER] ?: 0f) + 2.9f
 
     // Summarizer detection
     if (prompt.length > 520 || lower.startsWith("summarize") || "tl;dr" in lower || "key points" in lower) {
@@ -334,6 +346,12 @@ class OfflineAiEngine(private val context: Context) {
   private fun solveMathAndConversions(prompt: String, ragDocs: List<KnowledgeChunk>): String {
     val lower = prompt.lowercase(Locale.US).trim()
     val out = StringBuilder()
+
+    // Check percentage / tip / compound interest first
+    OfflineReasoningHelpers.tryPercentageOrFinance(prompt)?.let { return it }
+
+    // Check physical / data / temperature unit conversions
+    OfflineReasoningHelpers.tryConvertUnits(prompt)?.let { return it }
 
     // Check Shannon Entropy request
     if (lower.startsWith("entropy ")) {
@@ -407,8 +425,9 @@ class OfflineAiEngine(private val context: Context) {
     return buildString {
       appendLine("Symbolic Math Engine couldn't parse a single isolated expression from your prompt, so here is what I support directly offline:")
       appendLine("• Arithmetic & trig: e.g. (128 * 4.5) + sqrt(144) or sin(pi / 4)")
-      appendLine("• Algebra: e.g. 3x + 7 = 22")
-      appendLine("• Number theory & crypto: factor 840, entropy MySecretPass!, 0xFF, 0b101101")
+      appendLine("• Unit conversions: e.g. 100 km to miles, 72 f to c, 5 gb to mb, 180 lb to kg")
+      appendLine("• Percentages & finance: e.g. 20% of 150, 18% tip on 64.50, compound 1000 at 7% for 10 years")
+      appendLine("• Algebra & crypto: e.g. 3x + 7 = 22, factor 840, entropy MySecretPass!, 0xFF, 0b101101")
       if (ragDocs.isNotEmpty()) {
         appendLine()
         appendLine("Related Knowledge:")
@@ -420,6 +439,7 @@ class OfflineAiEngine(private val context: Context) {
   private fun analyzeCodeOrBuildLog(prompt: String, ragDocs: List<KnowledgeChunk>): String {
     val lines = prompt.lines()
     val diagnostics = mutableListOf<String>()
+    diagnostics.addAll(OfflineReasoningHelpers.diagnoseCodeExtras(prompt))
 
     val lower = prompt.lowercase(Locale.US)
     if ("default firebaseapp is not initialized" in lower) {
@@ -464,7 +484,7 @@ class OfflineAiEngine(private val context: Context) {
       if (diagnostics.isNotEmpty()) {
         appendLine()
         appendLine("Detected Findings & Fixes:")
-        diagnostics.forEachIndexed { i, d -> appendLine("${i + 1}. $d") }
+        diagnostics.distinct().forEachIndexed { i, d -> appendLine("${i + 1}. $d") }
       }
       if (errorLines.isNotEmpty()) {
         appendLine()
@@ -708,6 +728,13 @@ class OfflineAiEngine(private val context: Context) {
   }.trim()
 
   private fun generateMarkovAndRagSynthesis(prompt: String, ragDocs: List<KnowledgeChunk>): String {
+    OfflineReasoningHelpers.tryStructuredWritingOrComparison(prompt)?.let { structured ->
+      return if (ragDocs.isNotEmpty()) {
+        "$structured\n\nRelevant Local Knowledge (${ragDocs.first().title}):\n${ragDocs.first().body}"
+      } else {
+        structured
+      }
+    }
     val seedTokens = tokenize(prompt).takeLast(2)
     val generated = sampleTrigramContinuation(seedTokens, maxWords = 48)
     return buildString {
@@ -736,11 +763,22 @@ class OfflineAiEngine(private val context: Context) {
       appendLine("Hello! I am DeviceGuard's offline neural engine running 100% on your device.")
       appendLine()
       appendLine("What I can help with right now:")
-      appendLine("• Android rooting, bootloader unlocking, Magisk & Play Integrity")
-      appendLine("• Building or debugging Android/Kotlin/Gradle projects & ZIP → APK workflows")
-      appendLine("• Triaging Virus Lab reports, APK permissions & SHA-256 hashes")
-      appendLine("• Math & base conversions (e.g. 3x + 5 = 20, factor 360, 0xFF)")
-      appendLine("• Summarizing long text or learning your own notes via 'Train Brain'")
+      appendLine("• Android rooting, bootloader unlocking, Magisk, KernelSU & Play Integrity")
+      appendLine("• Building or debugging Android/Kotlin/Gradle projects, free Gemini/GitHub keys & ZIP → APK")
+      appendLine("• Triaging Virus Lab reports, APK permissions, privacy hardening & SHA-256 hashes")
+      appendLine("• Math, unit conversions, percentages & finance (e.g. 100 km to miles, 20% of 150, 3x + 5 = 20)")
+      appendLine("• Writing templates, checklists, comparisons, summaries & learning your notes via 'Train Brain'")
+      return@buildString
+    }
+
+    // Handle structured writing, checklists, or X vs Y comparisons cleanly
+    OfflineReasoningHelpers.tryStructuredWritingOrComparison(prompt)?.let { structured ->
+      appendLine(structured)
+      if (matches.isNotEmpty()) {
+        appendLine()
+        appendLine("Matched Local Knowledge (${matches.first().first.title}):")
+        appendLine(matches.first().first.body.take(360))
+      }
       return@buildString
     }
 
@@ -753,7 +791,7 @@ class OfflineAiEngine(private val context: Context) {
         appendLine()
         appendLine("Related Topics:")
         matches.drop(1).take(2).forEach { (chunk, _) ->
-          appendLine("• ${chunk.title}: ${chunk.body.take(220)}")
+          appendLine("• ${chunk.title}: ${chunk.body.take(240)}")
         }
       }
     } else {
@@ -766,7 +804,11 @@ class OfflineAiEngine(private val context: Context) {
         appendLine("Conversation turns in context: ${historyPairs.size}")
       }
       appendLine()
-      appendLine("Try phrasing with keywords like 'root', 'bootloader', 'Play Integrity', 'microG', 'ZIP to APK', 'Gradle', 'permissions', or teach me custom notes using 'Train Brain' in the top bar.")
+      appendLine("What I can help with right now offline:")
+      appendLine("• Math & conversions: '100 km to miles', '72 f to c', '18% tip on 64', '3x + 7 = 22', 'factor 840'")
+      appendLine("• Writing & planning: 'write an email about...', 'make a checklist for...', 'compare X vs Y'")
+      appendLine("• Tech & DeviceGuard: 'root', 'GitHub token', 'free Gemini API key', 'ZIP to APK', 'Gradle error', 'microG'")
+      appendLine("• Paste a stacktrace/code snippet for diagnostics, use 'Train Brain' to teach me your own notes, or tap 'Online AI' for open-ended web questions.")
     }
   }.trim()
 
@@ -839,10 +881,34 @@ class OfflineAiEngine(private val context: Context) {
   }
 
   private fun tokenize(text: String): List<String> {
-    val stopwords = setOf("the", "and", "for", "with", "that", "this", "from", "are", "was", "have", "your", "you", "can", "how", "what", "why", "into", "about")
-    return text.lowercase(Locale.US)
+    val stopwords = setOf(
+      "the", "and", "for", "with", "that", "this", "from", "are", "was", "were",
+      "have", "has", "had", "your", "you", "can", "could", "would", "should",
+      "how", "what", "why", "when", "where", "who", "into", "about", "does",
+      "will", "just", "very", "also", "more", "some", "need", "want", "tell",
+    )
+    val base = text.lowercase(Locale.US)
       .split(Regex("[^a-z0-9_+.#-]+"))
       .filter { it.length >= 2 && it !in stopwords }
+    val expanded = ArrayList<String>(base.size * 2)
+    base.forEach { raw ->
+      val stemmed = lightStem(raw)
+      expanded.add(stemmed)
+      if (stemmed != raw) expanded.add(raw)
+      SYNONYMS[stemmed]?.let { expanded.addAll(it) }
+    }
+    return expanded
+  }
+
+  private fun lightStem(tok: String): String = when {
+    tok.length <= 4 -> tok
+    tok.endsWith("ing") && tok.length > 5 -> tok.removeSuffix("ing")
+    tok.endsWith("ers") && tok.length > 5 -> tok.removeSuffix("ers")
+    tok.endsWith("ies") && tok.length > 5 -> tok.removeSuffix("ies") + "y"
+    tok.endsWith("ed") && tok.length > 4 -> tok.removeSuffix("ed")
+    tok.endsWith("es") && tok.length > 4 -> tok.removeSuffix("es")
+    tok.endsWith("s") && !tok.endsWith("ss") -> tok.removeSuffix("s")
+    else -> tok
   }
 
   private fun embedTokens(tokens: List<String>): FloatArray {
@@ -1083,87 +1149,24 @@ class OfflineAiEngine(private val context: Context) {
   }
 
   companion object {
-    private val BuiltInKnowledgeSeed: List<Triple<String, String, String>> = listOf(
-      Triple(
-        "Security",
-        "Android Privacy Hardening Checklist",
-        "1. Disable 'Install unknown apps' for browsers after sideloading.\n2. Review Settings → Privacy → Permission manager for Camera, Mic, and Location.\n3. Audit Accessibility services and Device Admin apps regularly.\n4. Enable Private DNS (dns.quad9.net or dns.adguard-dns.com) for encrypted DNS.\n5. Keep Verified Boot locked and verify APK SHA-256 hashes before installing.",
-      ),
-      Triple(
-        "Security",
-        "Abused Android Permissions by Malware & Adware",
-        "High-risk combinations include BIND_ACCESSIBILITY_SERVICE (reads screen content and performs fake taps), SYSTEM_ALERT_WINDOW (screen overlay phishing), READ_SMS / RECEIVE_SMS (stealing bank OTP codes), and REQUEST_INSTALL_PACKAGES (silent app droppers). Always check why an app needs these.",
-      ),
-      Triple(
-        "Security",
-        "EICAR Test Signature Explained",
-        "The EICAR standard anti-virus test string is a harmless 68-byte ASCII signature created by security researchers solely to verify that scanners detect signatures properly. Finding EICAR in a test file means your scanner works — it is NOT real malware.",
-      ),
-      Triple(
-        "Security",
-        "Unknown User CA Certificates Risk",
-        "Installing an untrusted User CA Certificate lets an attacker or proxy decrypt and inspect your HTTPS traffic (MitM). Check Settings → Security → Encryption & credentials → Trusted credentials → User tab and remove anything you did not intentionally install for development.",
-      ),
-      Triple(
-        "Device Care",
-        "Extend Android Battery Lifespan",
-        "Keep daily charge between 20% and 80% when possible, avoid heavy gaming while fast charging above 40C, lower screen refresh rate from 120Hz to 60Hz when not gaming, and restrict background battery for apps you rarely open.",
-      ),
-      Triple(
-        "microG",
-        "microG-RE vs Full microG GmsCore",
-        "microG-RE (app.revanced.android.gms) runs safely side-by-side with stock Google Play Services so ReVanced apps can sign in without replacing system Play Services. Full microG (com.google.android.gms) is only for de-Googled custom ROMs that support Signature Spoofing. Never install full microG over stock Play Services.",
-      ),
-      Triple(
-        "Build & Gradle",
-        "Fixing google-services.json Package Mismatches",
-        "Error 'No matching client found for package name': open app/build.gradle.kts and match defaultConfig.applicationId to the package_name field inside app/google-services.json, or guard FirebaseApp.getApps(context) when building standalone open-source APKs without google-services.json.",
-      ),
-      Triple(
-        "Build & Gradle",
-        "GitHub Actions Debug APK Workflow Essentials",
-        "Use actions/checkout@v4+, actions/setup-java@v5 (JDK 21), android-actions/setup-android@v3, install exact compileSdk platform (e.g. platforms;android-37.0), generate debug.keystore with keytool if absent, and run ./gradlew :app:assembleDebug.",
-      ),
-      Triple(
-        "Virtualization",
-        "Android Virtualization & Sandboxing Options",
-        "1. Built-in GUI VM Lab: safe in-app Android/Linux/Windows sandboxed workspaces with ZIP snapshots and APK inspection.\n2. Shelter (Work Profile): native hardware-speed Android isolation without root.\n3. Termux + PRoot-Distro: real Ubuntu/Debian/Alpine Linux userland on Android.\n4. Android Linux Terminal (AVF): real KVM Debian VM on supported Android 15/16+ devices.",
-      ),
-      Triple(
-        "Computer Science",
-        "Algorithms, Big-O Complexity & Cryptography Basics",
-        "Hash tables offer O(1) average lookup; binary search is O(log n); merge sort and quicksort average O(n log n). SHA-256 outputs a 256-bit cryptographic digest used to verify APK integrity without alteration.",
-      ),
-      Triple(
-        "Rooting",
-        "Why People Root Android & Key Trade-Offs",
-        "People root Android for full backups (Neo Backup), system-wide ad blocking, custom kernels/ROMs, deeper privacy & firewall controls (AFWall+), and removing carrier bloatware. Trade-offs: unlocking the bootloader wipes user data, may void warranty, can trigger banking/Play Integrity checks, and increases risk if you grant root to untrusted apps.",
-      ),
-      Triple(
-        "Rooting",
-        "Safe Step-by-Step Bootloader Unlock & Magisk Rooting",
-        "1. Back up all data (unlocking wipes the phone).\n2. Enable Developer Options → OEM Unlocking & USB Debugging.\n3. Reboot to bootloader: adb reboot bootloader.\n4. Unlock: fastboot flashing unlock (Pixel/modern) or follow OEM token process.\n5. Download the exact matching factory firmware for your build number and extract boot.img (or init_boot.img on Pixel 7+/Android 13+).\n6. Patch boot.img/init_boot.img inside official Magisk from GitHub.\n7. Flash via fastboot: fastboot flash boot magisk_patched.img (or fastboot flash init_boot magisk_patched.img) and reboot. Open the Root & Bootloader Guide on the Home or Fix tab for full OEM steps.",
-      ),
-      Triple(
-        "Rooting",
-        "Play Integrity, StrongBox/TEE & Unrooting Safely",
-        "Unlocking the bootloader switches Android Verified Boot to orange/yellow state and breaks hardware-backed STRONG_INTEGRITY. Banking apps, Google Wallet, and some games may refuse to run. To restore stock integrity: uninstall Magisk (Restore Images), flash stock boot.img/init_boot.img (and full factory image), confirm the phone boots cleanly, then relock the bootloader with fastboot flashing lock (WARNING: only relock on 100% unmodified stock firmware or you risk a brick!).",
-      ),
-      Triple(
-        "APK Lab",
-        "Turning a Project ZIP into a Real APK",
-        "DeviceGuard APK Lab gives you 3 real ways to convert ZIPs to APKs: (1) Extract bundled .apk files offline in one tap. (2) Compile raw Android/Flutter/React Native source ZIPs into real .apk artifacts directly via GitHub Actions in-app, then save, share, or scan them. (3) Copy the generated build-apk-local.sh script and run zip2apk inside a Termux/Linux VM environment.",
-      ),
-      Triple(
-        "App Settings",
-        "Full UI Density Scaling & Theme Studio",
-        "To resize the entire interface (cards, buttons, icons, padding, and text — not just fonts), open Settings → Theme → Full UI Density & Scale. Pick Compact (85%), Standard (100%), Spacious (115%), or drag the slider from 75% to 130%. DeviceGuard updates Compose LocalDensity live and saves your choice automatically.",
-      ),
-      Triple(
-        "Updates",
-        "GitHub Self-Update & App Health Self-Check",
-        "Open Settings → GitHub Self-Update to check your connected GitHub repository for newer release tags, read release notes, and download APK updates directly. Tap Self-Diagnosis to verify local Keystore, DataStore, network readiness, and storage health on-device.",
-      ),
+    private val SYNONYMS: Map<String, List<String>> = mapOf(
+      "token" to listOf("key", "pat", "github"),
+      "gemini" to listOf("online", "api", "key", "aistudio"),
+      "apikey" to listOf("api", "key", "gemini"),
+      "compile" to listOf("build", "apk", "gradle"),
+      "zip2apk" to listOf("zip", "apk", "build"),
+      "slow" to listOf("lag", "performance", "ram", "optimize"),
+      "hot" to listOf("thermal", "overheat", "battery", "heat"),
+      "hack" to listOf("security", "malware", "phishing", "privacy"),
+      "virus" to listOf("malware", "trojan", "spyware", "scan"),
+      "resize" to listOf("scale", "density", "theme", "ui"),
+      "bigger" to listOf("scale", "density", "larger", "ui"),
+      "smaller" to listOf("scale", "density", "compact", "ui"),
+      "unroot" to listOf("root", "relock", "bootloader", "stock"),
+      "bank" to listOf("banking", "integrity", "safetynet", "play"),
+      "wifi" to listOf("network", "dns", "internet", "connection"),
+      "crash" to listOf("exception", "error", "stacktrace", "logcat"),
+      "freeze" to listOf("anr", "lag", "ram", "crash"),
     )
   }
 }

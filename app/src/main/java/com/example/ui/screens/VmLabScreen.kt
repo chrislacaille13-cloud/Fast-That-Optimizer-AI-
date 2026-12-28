@@ -89,6 +89,7 @@ import com.example.ui.components.GuardIconButton
 import com.example.ui.components.GuardOutlinedButton
 import com.example.ui.components.SectionHeader
 import com.example.ui.theme.LocalIntegrityColors
+import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -111,6 +112,8 @@ fun VmLabScreen(
   onCopyCommand: (String, String) -> Unit,
   onOpenSecurityLab: (LabTab) -> Unit,
   onOpenSettings: () -> Unit,
+  onSendZipToApkLab: ((File) -> Unit)? = null,
+  onShareFile: ((File, String, String) -> Unit)? = null,
   onBack: (() -> Unit)? = null,
   resetTick: Int = 0,
 ) {
@@ -315,6 +318,8 @@ fun VmLabScreen(
             onCopyText = onCopyCommand,
             resetTick = resetTick,
             onOpenSetupKits = { mainMode = VmLabMainMode.SETUP_KITS },
+            onSendZipToApkLab = onSendZipToApkLab,
+            onShareFile = onShareFile,
           )
         }
       } else {

@@ -19,6 +19,7 @@ data class GeneratedAppProject(
   val mainActivityPreview: String,
   val manifestPermissions: List<String>,
   val summaryMarkdown: String,
+  val stack: AppBuildStack = AppBuildStack.WEB_IN_APP,
 )
 
 class OfflineAppProjectBuilder(private val context: Context) {
@@ -26,23 +27,59 @@ class OfflineAppProjectBuilder(private val context: Context) {
   private val buildsDir: File
     get() = File(context.filesDir, "ai_generated_builds").apply { mkdirs() }
 
-  fun buildFullProjectZip(prompt: String): GeneratedAppProject {
+  fun buildFullProjectZip(
+    prompt: String,
+    stack: AppBuildStack = AppBuildStack.WEB_IN_APP,
+  ): GeneratedAppProject {
     val spec = deriveAppSpec(prompt)
     val files = LinkedHashMap<String, String>()
-    populateCoreGradleAndManifest(files, spec)
-    val mainCode = when (spec.template) {
-      AppTemplate.BATTERY_MONITOR -> buildBatteryMonitorMainActivity(spec)
-      AppTemplate.NETWORK_GUARD -> buildNetworkGuardMainActivity(spec)
-      AppTemplate.NOTES_VAULT -> buildNotesVaultMainActivity(spec)
-      AppTemplate.EXPENSE_TRACKER -> buildExpenseTrackerMainActivity(spec)
-      AppTemplate.HABIT_TIMER -> buildHabitTimerMainActivity(spec)
-      AppTemplate.CUSTOM_UTILITY -> buildCustomUtilityMainActivity(spec)
+    var mainCode = ""
+    when (stack) {
+      AppBuildStack.WEB_IN_APP -> {
+        AppStackGenerators.populateWebPwaProject(
+          files = files,
+          appName = spec.appName,
+          promptSummary = spec.promptSummary,
+          accentHex = spec.accentHex,
+          templateKey = spec.template.name,
+        )
+        mainCode = files["index.html"].orEmpty()
+      }
+      AppBuildStack.FLUTTER -> {
+        AppStackGenerators.populateFlutterProject(
+          files = files,
+          appName = spec.appName,
+          slugName = spec.slugName,
+          promptSummary = spec.promptSummary,
+        )
+        mainCode = files["lib/main.dart"].orEmpty()
+      }
+      AppBuildStack.REACT_NATIVE -> {
+        AppStackGenerators.populateReactNativeProject(
+          files = files,
+          appName = spec.appName,
+          slugName = spec.slugName,
+          promptSummary = spec.promptSummary,
+        )
+        mainCode = files["App.js"].orEmpty()
+      }
+      AppBuildStack.GRADLE_COMPOSE -> {
+        populateCoreGradleAndManifest(files, spec)
+        mainCode = when (spec.template) {
+          AppTemplate.BATTERY_MONITOR -> buildBatteryMonitorMainActivity(spec)
+          AppTemplate.NETWORK_GUARD -> buildNetworkGuardMainActivity(spec)
+          AppTemplate.NOTES_VAULT -> buildNotesVaultMainActivity(spec)
+          AppTemplate.EXPENSE_TRACKER -> buildExpenseTrackerMainActivity(spec)
+          AppTemplate.HABIT_TIMER -> buildHabitTimerMainActivity(spec)
+          AppTemplate.CUSTOM_UTILITY -> buildCustomUtilityMainActivity(spec)
+        }
+        val pkgPath = spec.packageId.replace('.', '/')
+        files["app/src/main/java/$pkgPath/MainActivity.kt"] = mainCode
+      }
     }
-    val pkgPath = spec.packageId.replace('.', '/')
-    files["app/src/main/java/$pkgPath/MainActivity.kt"] = mainCode
 
     val zipFile = writeZipArchive(spec.slugName, files)
-    val summary = formatBuildSummary(spec, files.keys.toList(), mainCode, zipFile, usedOnlineModel = false)
+    val summary = formatBuildSummary(spec, files.keys.toList(), mainCode, zipFile, usedOnlineModel = false, stack = stack)
 
     return GeneratedAppProject(
       appName = spec.appName,
@@ -51,49 +88,96 @@ class OfflineAppProjectBuilder(private val context: Context) {
       zipFile = zipFile,
       filePaths = files.keys.toList(),
       mainActivityPreview = mainCode,
-      manifestPermissions = spec.permissions,
+      manifestPermissions = if (stack == AppBuildStack.GRADLE_COMPOSE) spec.permissions else emptyList(),
       summaryMarkdown = summary,
+      stack = stack,
     )
   }
 
   /**
    * Parses an Online AI response containing === FILE: path === or fenced code blocks,
-   * merges with our verified Gradle + Wrapper + GitHub Actions template files so zero
-   * build scaffolding is missing, and packages everything into a real buildable .zip.
+   * merges with our verified stack template files so zero build scaffolding is missing,
+   * and packages everything into a real buildable .zip.
    */
-  fun packageOnlineResponseIntoZip(prompt: String, onlineText: String): GeneratedAppProject {
+  fun packageOnlineResponseIntoZip(
+    prompt: String,
+    onlineText: String,
+    stack: AppBuildStack = AppBuildStack.WEB_IN_APP,
+  ): GeneratedAppProject {
     val spec = deriveAppSpec(prompt)
     val files = LinkedHashMap<String, String>()
-    populateCoreGradleAndManifest(files, spec)
+    val pkgPath = spec.packageId.replace('.', '/')
+    var customMain = ""
+
+    when (stack) {
+      AppBuildStack.WEB_IN_APP -> {
+        AppStackGenerators.populateWebPwaProject(files, spec.appName, spec.promptSummary, spec.accentHex, spec.template.name)
+        customMain = files["index.html"].orEmpty()
+      }
+      AppBuildStack.FLUTTER -> {
+        AppStackGenerators.populateFlutterProject(files, spec.appName, spec.slugName, spec.promptSummary)
+        customMain = files["lib/main.dart"].orEmpty()
+      }
+      AppBuildStack.REACT_NATIVE -> {
+        AppStackGenerators.populateReactNativeProject(files, spec.appName, spec.slugName, spec.promptSummary)
+        customMain = files["App.js"].orEmpty()
+      }
+      AppBuildStack.GRADLE_COMPOSE -> {
+        populateCoreGradleAndManifest(files, spec)
+        customMain = buildCustomUtilityMainActivity(spec)
+      }
+    }
 
     val parsedFiles = extractFilesFromModelText(onlineText)
-    val pkgPath = spec.packageId.replace('.', '/')
-    var customMain = buildCustomUtilityMainActivity(spec)
 
     if (parsedFiles.isNotEmpty()) {
       parsedFiles.forEach { (rawPath, content) ->
         val safePath = rawPath.trim().trimStart('/').replace("..", "_")
         if (safePath.isNotBlank() && content.isNotBlank()) {
           files[safePath] = content
-          if (safePath.endsWith("MainActivity.kt")) {
+          if (safePath.endsWith("MainActivity.kt") || safePath.endsWith("index.html") || safePath.endsWith("main.dart") || safePath.endsWith("App.js")) {
             customMain = content
           }
         }
       }
-      if (files.keys.none { it.endsWith("MainActivity.kt") }) {
+      if (stack == AppBuildStack.GRADLE_COMPOSE && files.keys.none { it.endsWith("MainActivity.kt") }) {
         files["app/src/main/java/$pkgPath/MainActivity.kt"] = customMain
       }
-    } else {
-      // Fallback: extract single Kotlin MainActivity code block if model used standard markdown
+    } else if (stack == AppBuildStack.GRADLE_COMPOSE) {
       val kotlinBlock = Regex("""```(?:kotlin)?\s*\n([\s\S]*?)```""").find(onlineText)?.groupValues?.getOrNull(1)?.trim()
       if (!kotlinBlock.isNullOrBlank() && "ComponentActivity" in kotlinBlock) {
         customMain = kotlinBlock
       }
       files["app/src/main/java/$pkgPath/MainActivity.kt"] = customMain
+    } else if (stack == AppBuildStack.WEB_IN_APP) {
+      val htmlBlock = Regex("""```(?:html)?\s*\n([\s\S]*?)```""").find(onlineText)?.groupValues?.getOrNull(1)?.trim()
+      if (!htmlBlock.isNullOrBlank() && ("<html" in htmlBlock.lowercase() || "<body" in htmlBlock.lowercase() || "<div" in htmlBlock.lowercase())) {
+        files["index.html"] = htmlBlock
+        files["preview_bundle.html"] = htmlBlock
+        customMain = htmlBlock
+      }
+    }
+
+    if (stack == AppBuildStack.WEB_IN_APP && files.containsKey("index.html")) {
+      val idx = files["index.html"].orEmpty()
+      val css = files["styles.css"]
+      val js = files["app.js"]
+      if (!css.isNullOrBlank() || !js.isNullOrBlank()) {
+        var bundled = idx
+        if (!css.isNullOrBlank() && "styles.css" in bundled) {
+          bundled = bundled.replace(Regex("""<link[^>]+styles\.css[^>]*>"""), "<style>\n$css\n</style>")
+        }
+        if (!js.isNullOrBlank() && "app.js" in bundled) {
+          bundled = bundled.replace(Regex("""<script[^>]+app\.js[^>]*></script>"""), "<script>\n$js\n</script>")
+        }
+        files["preview_bundle.html"] = bundled
+      } else {
+        files["preview_bundle.html"] = idx
+      }
     }
 
     val zipFile = writeZipArchive(spec.slugName, files)
-    val summary = formatBuildSummary(spec, files.keys.toList(), customMain, zipFile, usedOnlineModel = true)
+    val summary = formatBuildSummary(spec, files.keys.toList(), customMain, zipFile, usedOnlineModel = true, stack = stack)
 
     return GeneratedAppProject(
       appName = spec.appName,
@@ -102,8 +186,9 @@ class OfflineAppProjectBuilder(private val context: Context) {
       zipFile = zipFile,
       filePaths = files.keys.toList(),
       mainActivityPreview = customMain,
-      manifestPermissions = spec.permissions,
+      manifestPermissions = if (stack == AppBuildStack.GRADLE_COMPOSE) spec.permissions else emptyList(),
       summaryMarkdown = summary,
+      stack = stack,
     )
   }
 
@@ -254,6 +339,13 @@ class OfflineAppProjectBuilder(private val context: Context) {
       zipStorePath=wrapper/dists
     """.trimIndent() + "\n"
 
+    files["gradle.properties"] = """
+      org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+      android.useAndroidX=true
+      android.nonTransitiveRClass=true
+      kotlin.code.style=official
+    """.trimIndent() + "\n"
+
     files["build.gradle.kts"] = """
       plugins {
         alias(libs.plugins.android.application) apply false
@@ -396,16 +488,17 @@ class OfflineAppProjectBuilder(private val context: Context) {
               with:
                 distribution: temurin
                 java-version: "17"
+            - uses: android-actions/setup-android@v3
             - uses: gradle/actions/setup-gradle@v4
               with:
                 gradle-version: "8.9"
             - name: Build Debug APK
-              run: gradle :app:assembleDebug --no-daemon
+              run: gradle :app:assembleDebug --no-daemon --stacktrace
             - name: Upload APK
               uses: actions/upload-artifact@v4
               with:
                 name: ${spec.slugName}-debug-apk
-                path: app/build/outputs/apk/debug/app-debug.apk
+                path: app/build/outputs/apk/debug/*.apk
     """.trimIndent() + "\n"
 
     files["README.md"] = """
@@ -1095,30 +1188,50 @@ class OfflineAppProjectBuilder(private val context: Context) {
     mainCode: String,
     zipFile: File,
     usedOnlineModel: Boolean,
+    stack: AppBuildStack = AppBuildStack.WEB_IN_APP,
   ): String = buildString {
     val kb = (zipFile.length() / 1024.0).coerceAtLeast(1.0)
-    appendLine("FULL ANDROID STUDIO + GITHUB APK PROJECT GENERATED!")
-    appendLine("• Engine: ${if (usedOnlineModel) "Online AI Boost + Local Gradle Packager" else "Offline App Architect Engine"}")
+    appendLine("${stack.label.uppercase(Locale.US)} PROJECT GENERATED!")
+    appendLine("• Stack: ${stack.label} (${stack.badge})")
+    appendLine("• Engine: ${if (usedOnlineModel) "Online AI Boost + Local Packager" else "Offline App Architect Engine"}")
     appendLine("• App Name: ${spec.appName} (${spec.domainLabel})")
-    appendLine("• Package ID: ${spec.packageId}")
+    if (stack == AppBuildStack.GRADLE_COMPOSE) {
+      appendLine("• Package ID: ${spec.packageId}")
+    }
     appendLine("• Archive: ${zipFile.name} (${String.format(Locale.US, "%.1f KB", kb)}, ${filePaths.size} files)")
     appendLine()
     appendLine("FILES INCLUDED IN PROJECT ZIP:")
     filePaths.forEach { appendLine("  ✓ $it") }
     appendLine()
-    appendLine("MANIFEST PERMISSIONS:")
-    if (spec.permissions.isEmpty()) {
-      appendLine("  ✓ Zero dangerous runtime permissions (Play-compliant)")
-    } else {
-      spec.permissions.forEach { appendLine("  • $it") }
+    when (stack) {
+      AppBuildStack.WEB_IN_APP -> {
+        appendLine("HOW TO RUN:")
+        appendLine("1. Tap 'Run In-App' below to launch your app right inside DeviceGuard (zero Gradle or internet needed).")
+        appendLine("2. Tap 'Save .zip' to export, host anywhere, or wrap with Capacitor on PC for a Play-ready APK.")
+      }
+      AppBuildStack.GRADLE_COMPOSE -> {
+        appendLine("HOW TO COMPILE INTO AN APK:")
+        appendLine("1. Tap 'Save .zip' or 'Audit in ZIP → APK Kit'.")
+        appendLine("2. Compile in the cloud via APK Lab → GitHub Actions (workflow + gradle.properties included).")
+      }
+      AppBuildStack.FLUTTER -> {
+        appendLine("HOW TO COMPILE INTO AN APK:")
+        appendLine("1. Tap 'Save .zip' or 'Audit in ZIP → APK Kit'.")
+        appendLine("2. Compile via GitHub Actions (Flutter workflow included) or run 'flutter build apk --debug' on PC.")
+      }
+      AppBuildStack.REACT_NATIVE -> {
+        appendLine("HOW TO RUN / BUILD:")
+        appendLine("1. Extract and run 'npm install && npx expo start' on PC, or use EAS Build / expo prebuild for Android APK.")
+      }
     }
     appendLine()
-    appendLine("HOW TO COMPILE INTO AN APK:")
-    appendLine("1. Tap 'Save Project .zip' or 'Share .zip' below.")
-    appendLine("2. Tap 'Audit in ZIP → APK Kit' to verify build readiness.")
-    appendLine("3. Push the extracted files to GitHub and run Actions → Build Debug APK (workflow already included inside the ZIP!).")
-    appendLine()
-    appendLine("MAINACTIVITY.KT PREVIEW (First 24 lines):")
-    mainCode.lines().take(24).forEach { appendLine("  $it") }
+    val previewTitle = when (stack) {
+      AppBuildStack.WEB_IN_APP -> "INDEX.HTML PREVIEW (First 16 lines):"
+      AppBuildStack.FLUTTER -> "LIB/MAIN.DART PREVIEW (First 16 lines):"
+      AppBuildStack.REACT_NATIVE -> "APP.JS PREVIEW (First 16 lines):"
+      AppBuildStack.GRADLE_COMPOSE -> "MAINACTIVITY.KT PREVIEW (First 16 lines):"
+    }
+    appendLine(previewTitle)
+    mainCode.lines().take(16).forEach { appendLine("  $it") }
   }.trim()
 }

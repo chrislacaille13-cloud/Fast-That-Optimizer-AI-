@@ -52,6 +52,7 @@ data class SecurityLabUiState(
   val builtApk: BuiltApkArtifact? = null,
   val offlineMode: Boolean = false,
   val savedGithubToken: String = "",
+  val loadedZipTick: Int = 0,
   val errorMessage: String? = null,
 )
 
@@ -169,7 +170,7 @@ class SecurityLabViewModel(
     }
   }
 
-  fun analyzeZipProject(uri: Uri) {
+  fun analyzeZipProject(uri: Uri, displayNameOverride: String? = null) {
     if (_uiState.value.isAnalyzingZip) return
     viewModelScope.launch {
       _uiState.update {
@@ -182,17 +183,25 @@ class SecurityLabViewModel(
         )
       }
       runCatching {
-        zipAnalyzer.analyzeZip(uri)
+        zipAnalyzer.analyzeZip(uri, displayNameOverride = displayNameOverride)
       }.onSuccess { analysis ->
-        _uiState.update { it.copy(isAnalyzingZip = false, zipAnalysis = analysis) }
-        _messages.tryEmit("Detected: ${analysis.projectType.displayName}")
-      }.onFailure { err ->
         _uiState.update {
           it.copy(
             isAnalyzingZip = false,
-            errorMessage = err.localizedMessage ?: "Could not analyze ZIP archive.",
+            zipAnalysis = analysis,
+            loadedZipTick = it.loadedZipTick + 1,
           )
         }
+        _messages.tryEmit("Loaded ${analysis.fileName} (${analysis.projectType.displayName})")
+      }.onFailure { err ->
+        val msg = err.localizedMessage ?: "Could not analyze ZIP archive."
+        _uiState.update {
+          it.copy(
+            isAnalyzingZip = false,
+            errorMessage = msg,
+          )
+        }
+        _messages.tryEmit(msg)
       }
     }
   }
@@ -403,11 +412,13 @@ class SecurityLabViewModel(
   fun loadSavedProject(project: SavedApkProject) {
     val file = savedApkProjectRepository.getProjectFile(project)
     if (file == null) {
-      _messages.tryEmit("Saved project file is missing.")
+      val msg = "Saved project file '${project.fileName}' is missing on disk."
+      _uiState.update { it.copy(errorMessage = msg) }
+      _messages.tryEmit(msg)
       return
     }
-    _uiState.update { it.copy(selectedTab = LabTab.ZIP_TO_APK) }
-    analyzeZipProject(Uri.fromFile(file))
+    _uiState.update { it.copy(selectedTab = LabTab.ZIP_TO_APK, errorMessage = null) }
+    analyzeZipProject(Uri.fromFile(file), displayNameOverride = project.fileName)
   }
 
   fun exportSavedProjectToUri(project: SavedApkProject, destinationUri: Uri) {

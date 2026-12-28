@@ -43,6 +43,8 @@ import java.util.Locale
 @Composable
 fun SavedApkProjectsCard(
   projects: List<SavedApkProject>,
+  activeProjectSha256: String? = null,
+  isAnalyzing: Boolean = false,
   onLoadProject: (SavedApkProject) -> Unit,
   onSendToVm: (SavedApkProject) -> Unit,
   onSaveCopy: (SavedApkProject) -> Unit,
@@ -104,6 +106,7 @@ fun SavedApkProjectsCard(
         }
       } else {
         projects.forEach { project ->
+          val isLoaded = !activeProjectSha256.isNullOrBlank() && project.sha256 == activeProjectSha256
           val dateStr = remember(project.savedAtMillis) {
             SimpleDateFormat("MMM d, HH:mm", Locale.US).format(Date(project.savedAtMillis))
           }
@@ -114,9 +117,13 @@ fun SavedApkProjectsCard(
           }
 
           Surface(
-            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            color = if (isLoaded) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+            else MaterialTheme.colorScheme.surfaceContainerLowest,
             shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, palette.cardBorder),
+            border = BorderStroke(
+              width = if (isLoaded) 1.5.dp else 1.dp,
+              color = if (isLoaded) MaterialTheme.colorScheme.primary else palette.cardBorder,
+            ),
             modifier = Modifier.fillMaxWidth().testTag("saved_project_item_${project.id}"),
           ) {
             Column(
@@ -170,11 +177,18 @@ fun SavedApkProjectsCard(
               ) {
                 GuardButton(
                   onClick = { onLoadProject(project) },
+                  enabled = !isAnalyzing,
                   modifier = Modifier.testTag("saved_project_load_${project.id}"),
                 ) {
                   Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                   Spacer(modifier = Modifier.width(4.dp))
-                  ButtonLabel("Use in ZIP→APK")
+                  ButtonLabel(
+                    when {
+                      isAnalyzing && isLoaded -> "Loading…"
+                      isLoaded -> "Loaded ✓"
+                      else -> "Use in ZIP→APK"
+                    },
+                  )
                 }
                 GuardOutlinedButton(
                   onClick = { onSendToVm(project) },

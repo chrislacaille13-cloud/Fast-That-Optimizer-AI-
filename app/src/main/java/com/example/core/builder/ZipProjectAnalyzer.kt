@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.Locale
@@ -79,8 +80,8 @@ data class ZipProjectAnalysis(
 
 class ZipProjectAnalyzer(private val context: Context) {
 
-  suspend fun analyzeZip(uri: Uri): ZipProjectAnalysis = withContext(Dispatchers.IO) {
-    val fileName = queryDisplayName(uri) ?: "project.zip"
+  suspend fun analyzeZip(uri: Uri, displayNameOverride: String? = null): ZipProjectAnalysis = withContext(Dispatchers.IO) {
+    val fileName = displayNameOverride?.takeIf { it.isNotBlank() } ?: queryDisplayName(uri) ?: "project.zip"
     val digest = MessageDigest.getInstance("SHA-256")
     var totalBytes = 0L
     var entryCount = 0
@@ -101,7 +102,7 @@ class ZipProjectAnalyzer(private val context: Context) {
     var packageJsonText = ""
     var manifestText = ""
 
-    context.contentResolver.openInputStream(uri)?.use { raw ->
+    openInputStreamForUri(uri)?.use { raw ->
       val buf = ByteArray(8192)
       while (true) {
         val r = raw.read(buf)
@@ -112,7 +113,7 @@ class ZipProjectAnalyzer(private val context: Context) {
       }
     } ?: throw IllegalStateException("Could not open the selected ZIP file.")
 
-    context.contentResolver.openInputStream(uri)?.use { raw ->
+    openInputStreamForUri(uri)?.use { raw ->
       ZipInputStream(raw).use { zis ->
         while (entryCount < 3000) {
           val entry = zis.nextEntry ?: break
@@ -454,7 +455,20 @@ class ZipProjectAnalyzer(private val context: Context) {
       """.trimIndent()
 
       else -> {
-        val gradleCmd = if (hasGradlew) "chmod +x gradlew && ./gradlew assembleDebug" else "gradle assembleDebug"
+        val gradleCmd = if (hasGradlew) {
+          "chmod +x gradlew && ./gradlew assembleDebug --no-daemon --stacktrace"
+        } else {
+          "gradle assembleDebug --no-daemon --stacktrace"
+        }
+        val gradleSetupBlock = if (hasGradlew) {
+          "          - uses: gradle/actions/setup-gradle@v4"
+        } else {
+          """
+          - uses: gradle/actions/setup-gradle@v4
+            with:
+              gradle-version: '8.9'
+          """.trimIndent().prependIndent("          ")
+        }
         """
           name: Build Android APK
           on:
@@ -469,13 +483,21 @@ class ZipProjectAnalyzer(private val context: Context) {
                 - uses: actions/setup-java@v4
                   with:
                     distribution: temurin
-                    java-version: '21'
+                    java-version: '17'
+                - uses: android-actions/setup-android@v3
                 - name: Ensure debug keystore exists
                   run: |
                     if [ ! -f debug.keystore ]; then
                       keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
                     fi
-                - uses: gradle/actions/setup-gradle@v4
+                - name: Ensure AndroidX enabled
+                  run: |
+                    if [ ! -f gradle.properties ]; then
+                      printf "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\n" > gradle.properties
+                    elif ! grep -q "android.useAndroidX" gradle.properties; then
+                      printf "\nandroid.useAndroidX=true\n" >> gradle.properties
+                    fi
+${gradleSetupBlock}
                 - name: Build Debug APK
                   run: $gradleCmd
                 - uses: actions/upload-artifact@v4
@@ -542,9 +564,21 @@ class ZipProjectAnalyzer(private val context: Context) {
     return out.toString(Charsets.UTF_8.name())
   }
 
+  private fun openInputStreamForUri(uri: Uri) =
+    if (uri.scheme == "file" && !uri.path.isNullOrBlank()) {
+      val f = File(uri.path!!)
+      if (f.isFile && f.canRead()) FileInputStream(f) else null
+    } else {
+      context.contentResolver.openInputStream(uri)
+    }
+
   private fun queryDisplayName(uri: Uri): String? = runCatching {
-    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-      if (c.moveToFirst()) c.getString(0) else null
+    if (uri.scheme == "file") {
+      uri.lastPathSegment?.substringAfterLast('/')
+    } else {
+      context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0) else null
+      } ?: uri.lastPathSegment?.substringAfterLast('/')
     }
   }.getOrNull()
 }

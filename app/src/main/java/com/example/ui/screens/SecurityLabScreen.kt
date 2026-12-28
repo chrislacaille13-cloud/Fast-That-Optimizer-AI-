@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -48,6 +49,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -153,11 +155,19 @@ fun SecurityLabScreen(
     if (uri != null && proj != null) onExportSavedProject(proj, uri)
   }
 
+  val listState = rememberLazyListState()
+  LaunchedEffect(uiState.loadedZipTick) {
+    if (uiState.loadedZipTick > 0 && uiState.selectedTab == LabTab.ZIP_TO_APK) {
+      listState.animateScrollToItem(0)
+    }
+  }
+
   Box(
     contentAlignment = Alignment.TopCenter,
     modifier = modifier.fillMaxSize(),
   ) {
     LazyColumn(
+      state = listState,
       contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
       modifier = Modifier

@@ -44,9 +44,9 @@ class GitHubCloudApkBuilder(
 
   companion object {
     private const val WORKFLOW_FILENAME = "deviceguard-zip-to-apk.yml"
-    private const val MAX_ZIP_ENTRIES = 260
-    private const val MAX_SINGLE_ENTRY_BYTES = 2 * 1024 * 1024
-    private const val MAX_TOTAL_UPLOAD_BYTES = 14 * 1024 * 1024
+    private const val MAX_ZIP_ENTRIES = 800
+    private const val MAX_SINGLE_ENTRY_BYTES = 3 * 1024 * 1024
+    private const val MAX_TOTAL_UPLOAD_BYTES = 20 * 1024 * 1024
   }
 
   private val builtApksDir: File
@@ -136,7 +136,12 @@ class GitHubCloudApkBuilder(
         headers = githubHeaders(token),
       )
       if (userResp.code !in 200..299) {
-        error("GitHub login failed (HTTP ${userResp.code}): ${extractErrorMessage(userResp.body)}")
+        val hint = when (userResp.code) {
+          401 -> "Your GitHub token is invalid or expired. Tap 'Get GitHub Token' to generate a new one."
+          403 -> "GitHub rejected access (rate limit or missing permissions). Check token scopes."
+          else -> extractErrorMessage(userResp.body)
+        }
+        error("GitHub login failed (HTTP ${userResp.code}): $hint")
       }
       val owner = JSONObject(userResp.body).optString("login")
         .ifBlank { error("Could not resolve GitHub username from token.") }
@@ -155,30 +160,42 @@ class GitHubCloudApkBuilder(
       onProgress("Uploading ${projectFiles.size} project files to GitHub…")
       val treeEntries = JSONArray()
       var uploaded = 0
+      var inlineCount = 0
       projectFiles.forEach { (path, bytes) ->
-        val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-        val blobReq = JSONObject().put("content", b64).put("encoding", "base64").toString()
-        val blobResp = executeHttp(
-          url = "${githubApiBase.trimEnd('/')}/repos/${enc(owner)}/${enc(cleanRepo)}/git/blobs",
-          method = "POST",
-          headers = githubHeaders(token),
-          body = blobReq,
-        )
-        if (blobResp.code !in 200..299) {
-          error("Failed uploading '$path' (HTTP ${blobResp.code}): ${extractErrorMessage(blobResp.body)}")
-        }
-        val blobSha = JSONObject(blobResp.body).getString("sha")
         val mode = if (path.endsWith("gradlew") || path.endsWith(".sh")) "100755" else "100644"
-        treeEntries.put(
-          JSONObject()
-            .put("path", path)
-            .put("mode", mode)
-            .put("type", "blob")
-            .put("sha", blobSha),
-        )
+        if (isInlineTextFile(path, bytes)) {
+          treeEntries.put(
+            JSONObject()
+              .put("path", path)
+              .put("mode", mode)
+              .put("type", "blob")
+              .put("content", String(bytes, Charsets.UTF_8)),
+          )
+          inlineCount++
+        } else {
+          val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
+          val blobReq = JSONObject().put("content", b64).put("encoding", "base64").toString()
+          val blobResp = executeHttp(
+            url = "${githubApiBase.trimEnd('/')}/repos/${enc(owner)}/${enc(cleanRepo)}/git/blobs",
+            method = "POST",
+            headers = githubHeaders(token),
+            body = blobReq,
+          )
+          if (blobResp.code !in 200..299) {
+            error("Failed uploading '$path' (HTTP ${blobResp.code}): ${extractErrorMessage(blobResp.body)}")
+          }
+          val blobSha = JSONObject(blobResp.body).getString("sha")
+          treeEntries.put(
+            JSONObject()
+              .put("path", path)
+              .put("mode", mode)
+              .put("type", "blob")
+              .put("sha", blobSha),
+          )
+        }
         uploaded++
-        if (uploaded % 8 == 0 || uploaded == projectFiles.size) {
-          onProgress("Uploaded $uploaded / ${projectFiles.size} files…")
+        if (uploaded % 20 == 0 || uploaded == projectFiles.size) {
+          onProgress("Packaged $uploaded / ${projectFiles.size} files ($inlineCount fast inline)…")
         }
       }
 
@@ -220,23 +237,18 @@ class GitHubCloudApkBuilder(
         error("Could not update branch ref (HTTP ${refPatch.code}): ${extractErrorMessage(refPatch.body)}")
       }
 
-      // Explicitly dispatch workflow in case push trigger was throttled or repo needed trigger
-      executeHttp(
-        url = "${githubApiBase.trimEnd('/')}/repos/${enc(owner)}/${enc(cleanRepo)}/actions/workflows/$WORKFLOW_FILENAME/dispatches",
-        method = "POST",
-        headers = githubHeaders(token),
-        body = JSONObject().put("ref", defaultBranch).toString(),
-      )
-
+      // Give push trigger a moment to register; only dispatch if push didn't start a run quickly
+      val pushTimeMs = System.currentTimeMillis()
       onProgress("Queued on GitHub Actions ubuntu-latest runner…")
       var runId: Long? = null
       var runHtmlUrl: String? = null
       var finalConclusion = ""
+      var dispatchAttempted = false
 
       for (attempt in 1..maxPollAttempts) {
         delay(pollIntervalMs)
         val runsResp = executeHttp(
-          url = "${githubApiBase.trimEnd('/')}/repos/${enc(owner)}/${enc(cleanRepo)}/actions/runs?per_page=8",
+          url = "${githubApiBase.trimEnd('/')}/repos/${enc(owner)}/${enc(cleanRepo)}/actions/runs?per_page=10",
           method = "GET",
           headers = githubHeaders(token),
         )
@@ -245,7 +257,7 @@ class GitHubCloudApkBuilder(
           var match: JSONObject? = null
           for (i in 0 until runs.length()) {
             val r = runs.optJSONObject(i) ?: continue
-            if (r.optString("head_sha") == newCommitSha || (attempt > 2 && i == 0)) {
+            if (r.optString("head_sha") == newCommitSha) {
               match = r
               break
             }
@@ -255,13 +267,23 @@ class GitHubCloudApkBuilder(
             runHtmlUrl = match.optString("html_url").ifBlank { null }
             val status = match.optString("status")
             val conclusion = match.optString("conclusion")
-            onProgress("GitHub Actions: $status (${attempt * (pollIntervalMs / 1000)}s)…")
+            val elapsedSec = ((System.currentTimeMillis() - pushTimeMs) / 1000L).coerceAtLeast(1L)
+            onProgress("GitHub Actions: $status (${elapsedSec}s)…")
             if (status == "completed") {
               finalConclusion = conclusion
               break
             }
           } else {
-            onProgress("Waiting for GitHub Actions runner to start ($attempt)…")
+            if (!dispatchAttempted && attempt >= 2) {
+              dispatchAttempted = true
+              executeHttp(
+                url = "${githubApiBase.trimEnd('/')}/repos/${enc(owner)}/${enc(cleanRepo)}/actions/workflows/$WORKFLOW_FILENAME/dispatches",
+                method = "POST",
+                headers = githubHeaders(token),
+                body = JSONObject().put("ref", defaultBranch).toString(),
+              )
+            }
+            onProgress("Waiting for GitHub Actions runner to pick up commit ($attempt)…")
           }
         }
       }
@@ -365,9 +387,32 @@ class GitHubCloudApkBuilder(
       unwrapped[".env"] = unwrapped.getValue(".env.example")
     }
 
+    // Ensure Android Gradle projects always have android.useAndroidX=true
+    val isAndroidGradle = unwrapped.keys.any { it.endsWith("settings.gradle") || it.endsWith("settings.gradle.kts") }
+    if (isAndroidGradle && !unwrapped.containsKey("gradle.properties")) {
+      unwrapped["gradle.properties"] = (
+        "org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\n" +
+          "android.useAndroidX=true\n" +
+          "android.nonTransitiveRClass=true\n"
+        ).toByteArray(Charsets.UTF_8)
+    }
+
     val workflowWithDispatch = ensureDispatchableWorkflow(analysis)
     unwrapped[".github/workflows/$WORKFLOW_FILENAME"] = workflowWithDispatch.toByteArray(Charsets.UTF_8)
     return unwrapped
+  }
+
+  private fun isInlineTextFile(path: String, bytes: ByteArray): Boolean {
+    if (bytes.size > 256 * 1024) return false
+    val lower = path.lowercase(Locale.US)
+    val textExt = listOf(
+      ".kt", ".kts", ".java", ".xml", ".gradle", ".properties", ".toml", ".json",
+      ".yml", ".yaml", ".md", ".txt", ".pro", ".sh", ".dart", ".js", ".ts", ".tsx",
+      ".jsx", ".css", ".html", ".svg", ".env", "gradlew", ".gitignore",
+    )
+    if (textExt.none { lower.endsWith(it) || lower == it }) return false
+    // Reject binary content containing null bytes
+    return bytes.none { it == 0.toByte() }
   }
 
   private fun ensureDispatchableWorkflow(analysis: ZipProjectAnalysis): String {
@@ -406,16 +451,21 @@ class GitHubCloudApkBuilder(
     return JSONObject(created.body).optString("default_branch").ifBlank { "main" }
   }
 
-  private fun fetchHeadCommitSha(owner: String, repo: String, branch: String, token: String): String {
-    val refResp = executeHttp(
-      url = "${githubApiBase.trimEnd('/')}/repos/${enc(owner)}/${enc(repo)}/git/ref/heads/${enc(branch)}",
-      method = "GET",
-      headers = githubHeaders(token),
-    )
-    if (refResp.code !in 200..299) {
-      error("Branch '$branch' not found in $owner/$repo (HTTP ${refResp.code}). Make sure the repo has at least one commit.")
+  private suspend fun fetchHeadCommitSha(owner: String, repo: String, branch: String, token: String): String {
+    var lastError = ""
+    for (attempt in 1..4) {
+      val refResp = executeHttp(
+        url = "${githubApiBase.trimEnd('/')}/repos/${enc(owner)}/${enc(repo)}/git/ref/heads/${enc(branch)}",
+        method = "GET",
+        headers = githubHeaders(token),
+      )
+      if (refResp.code in 200..299) {
+        return JSONObject(refResp.body).getJSONObject("object").getString("sha")
+      }
+      lastError = "HTTP ${refResp.code}: ${extractErrorMessage(refResp.body)}"
+      if (attempt < 4) delay(1_200L)
     }
-    return JSONObject(refResp.body).getJSONObject("object").getString("sha")
+    error("Branch '$branch' not found in $owner/$repo ($lastError). Make sure the repo has at least one commit and token has 'repo' scope.")
   }
 
   private fun downloadArtifactAndExtractApk(
