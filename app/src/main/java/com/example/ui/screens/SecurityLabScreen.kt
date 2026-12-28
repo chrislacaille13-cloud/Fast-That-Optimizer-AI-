@@ -90,12 +90,17 @@ fun SecurityLabScreen(
   onAnalyzeZip: (android.net.Uri) -> Unit,
   onSaveBuildKit: (android.net.Uri) -> Unit,
   onShareBuildKit: ((File, String, String) -> Unit) -> Unit,
+  onExtractPrebuiltApk: () -> Unit,
+  onCompileZipOnGitHub: (String, String, Boolean) -> Unit,
+  onSaveBuiltApk: (android.net.Uri) -> Unit,
+  onShareBuiltApk: ((File, String, String) -> Unit) -> Unit,
+  onScanBuiltApk: () -> Unit,
   onThreatAction: (ThreatActionType, String?, String?) -> Unit,
   onCopyText: (String, String, String) -> Unit,
   onDeleteLog: (Long) -> Unit,
   onClearLogs: () -> Unit,
-  onSendThreatToAi: (String) -> Unit,
-  onSendZipToAi: (String) -> Unit,
+  onSendThreatToAi: ((String) -> Unit)? = null,
+  onSendZipToAi: ((String) -> Unit)? = null,
   onShareFile: (File, String, String) -> Unit,
   onBack: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
@@ -122,6 +127,12 @@ fun SecurityLabScreen(
     contract = ActivityResultContracts.CreateDocument("application/zip")
   ) { uri ->
     if (uri != null) onSaveBuildKit(uri)
+  }
+
+  val saveApkLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")
+  ) { uri ->
+    if (uri != null) onSaveBuiltApk(uri)
   }
 
   Box(
@@ -166,12 +177,12 @@ fun SecurityLabScreen(
           Spacer(modifier = Modifier.width(12.dp))
           Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = "SECURITY LAB",
+              text = if (uiState.selectedTab == LabTab.ZIP_TO_APK) "APK LAB • ZIP → APK STUDIO" else "SECURITY LAB • MALWARE SHIELD",
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.secondary,
             )
             Text(
-              text = "Virus Scan & ZIP Lab",
+              text = if (uiState.selectedTab == LabTab.ZIP_TO_APK) "APK Lab & ZIP → APK" else "Virus Scan & APK Lab",
               style = MaterialTheme.typography.headlineSmall,
               color = MaterialTheme.colorScheme.onBackground,
             )
@@ -186,6 +197,15 @@ fun SecurityLabScreen(
           modifier = Modifier.fillMaxWidth(),
         ) {
           FilterChip(
+            selected = uiState.selectedTab == LabTab.ZIP_TO_APK,
+            onClick = { onSelectTab(LabTab.ZIP_TO_APK) },
+            leadingIcon = {
+              Icon(Icons.Filled.FolderZip, contentDescription = null, modifier = Modifier.size(16.dp))
+            },
+            label = { Text("ZIP → APK Lab", fontWeight = FontWeight.SemiBold) },
+            modifier = Modifier.testTag("lab_tab_zip"),
+          )
+          FilterChip(
             selected = uiState.selectedTab == LabTab.VIRUS_SCANNER,
             onClick = { onSelectTab(LabTab.VIRUS_SCANNER) },
             leadingIcon = {
@@ -193,15 +213,6 @@ fun SecurityLabScreen(
             },
             label = { Text("Virus Scanner") },
             modifier = Modifier.testTag("lab_tab_virus"),
-          )
-          FilterChip(
-            selected = uiState.selectedTab == LabTab.ZIP_TO_APK,
-            onClick = { onSelectTab(LabTab.ZIP_TO_APK) },
-            leadingIcon = {
-              Icon(Icons.Filled.FolderZip, contentDescription = null, modifier = Modifier.size(16.dp))
-            },
-            label = { Text("ZIP → APK Kit") },
-            modifier = Modifier.testTag("lab_tab_zip"),
           )
         }
       }
@@ -298,7 +309,7 @@ fun SecurityLabScreen(
             FileThreatReportCard(
               report = fileReport,
               onCopyHash = { hash -> onCopyText("SHA-256", hash, "SHA-256 hash copied") },
-              onSendToAi = { onSendThreatToAi(fileReport.toAiContextSummary()) },
+              onSendToAi = onSendThreatToAi?.let { fn -> { fn(fileReport.toAiContextSummary()) } },
             )
           }
         }
@@ -309,7 +320,7 @@ fun SecurityLabScreen(
             DeviceThreatSummaryCard(
               report = report,
               onThreatAction = onThreatAction,
-              onSendToAi = { onSendThreatToAi(report.toAiContextSummary()) },
+              onSendToAi = onSendThreatToAi?.let { fn -> { fn(report.toAiContextSummary()) } },
             )
           }
           if (report.findings.isNotEmpty()) {
@@ -377,6 +388,11 @@ fun SecurityLabScreen(
           ZipToApkLabSection(
             analysis = uiState.zipAnalysis,
             isAnalyzing = uiState.isAnalyzingZip,
+            isBuildingApk = uiState.isBuildingApk,
+            apkBuildProgress = uiState.apkBuildProgress,
+            builtApk = uiState.builtApk,
+            offlineMode = uiState.offlineMode,
+            savedGithubToken = uiState.savedGithubToken,
             onPickZip = { zipProjectPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*")) },
             onSaveBuildKit = {
               val base = uiState.zipAnalysis?.fileName?.removeSuffix(".zip") ?: "project"
@@ -384,6 +400,15 @@ fun SecurityLabScreen(
             },
             onShareBuildKit = { onShareBuildKit(onShareFile) },
             onCopyWorkflow = { yaml -> onCopyText("GitHub Actions YAML", yaml, "Workflow YAML copied") },
+            onExtractPrebuiltApk = onExtractPrebuiltApk,
+            onCompileOnGitHub = onCompileZipOnGitHub,
+            onSaveBuiltApk = {
+              val name = uiState.builtApk?.fileName ?: "app-debug.apk"
+              saveApkLauncher.launch(name)
+            },
+            onShareBuiltApk = { onShareBuiltApk(onShareFile) },
+            onScanBuiltApk = onScanBuiltApk,
+            onCopyTermuxScript = { script -> onCopyText("Termux APK Script", script, "build-apk-local.sh copied") },
             onFixWithAi = onSendZipToAi,
           )
         }
@@ -398,7 +423,7 @@ fun SecurityLabScreen(
 private fun DeviceThreatSummaryCard(
   report: MalwareDeviceScanReport,
   onThreatAction: (ThreatActionType, String?, String?) -> Unit,
-  onSendToAi: () -> Unit,
+  onSendToAi: (() -> Unit)?,
 ) {
   val color = verdictTint(report.verdict)
   Surface(
@@ -455,11 +480,13 @@ private fun DeviceThreatSummaryCard(
           Text(p.value, style = MaterialTheme.typography.labelSmall, color = pColor)
         }
       }
-      Spacer(modifier = Modifier.height(10.dp))
-      GuardOutlinedButton(onClick = onSendToAi, modifier = Modifier.fillMaxWidth()) {
-        Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(modifier = Modifier.width(6.dp))
-        ButtonLabel("Ask AI Virus Analyst to Explain")
+      if (onSendToAi != null) {
+        Spacer(modifier = Modifier.height(10.dp))
+        GuardOutlinedButton(onClick = onSendToAi, modifier = Modifier.fillMaxWidth()) {
+          Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          ButtonLabel("Ask AI Virus Analyst to Explain")
+        }
       }
     }
   }
@@ -469,7 +496,7 @@ private fun DeviceThreatSummaryCard(
 private fun FileThreatReportCard(
   report: FileThreatReport,
   onCopyHash: (String) -> Unit,
-  onSendToAi: () -> Unit,
+  onSendToAi: (() -> Unit)?,
 ) {
   val palette = LocalIntegrityColors.current
   val color = verdictTint(report.verdict)
@@ -534,10 +561,12 @@ private fun FileThreatReportCard(
           Spacer(modifier = Modifier.width(6.dp))
           ButtonLabel("Copy SHA-256")
         }
-        GuardButton(onClick = onSendToAi, modifier = Modifier.weight(1f)) {
-          Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-          Spacer(modifier = Modifier.width(6.dp))
-          ButtonLabel("AI Analyst")
+        if (onSendToAi != null) {
+          GuardButton(onClick = onSendToAi, modifier = Modifier.weight(1f)) {
+            Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            ButtonLabel("AI Analyst")
+          }
         }
       }
     }

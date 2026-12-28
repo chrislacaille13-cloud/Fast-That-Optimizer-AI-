@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -67,7 +68,6 @@ import com.example.ui.components.verdictColor
 import com.example.ui.theme.LocalIntegrityColors
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 @Composable
 fun HistoryScreen(
@@ -350,7 +350,8 @@ fun HistoryScreen(
   }
 
   selectedSnapshot?.let { snapshot ->
-    val fmt = SimpleDateFormat("MMM d, yyyy • HH:mm:ss", Locale.getDefault())
+    val locale = LocalLocale.current.platformLocale
+    val fmt = remember(locale) { SimpleDateFormat("MMM d, yyyy • HH:mm:ss", locale) }
     AlertDialog(
       onDismissRequest = { selectedSnapshot = null },
       title = {
@@ -431,8 +432,9 @@ private fun HistoryRowCard(
 ) {
   val palette = LocalIntegrityColors.current
   val accent = verdictColor(scan.verdict)
-  val dateLabel = remember(scan.timestampMillis) {
-    SimpleDateFormat("MMM d, yyyy • HH:mm", Locale.getDefault()).format(Date(scan.timestampMillis))
+  val locale = LocalLocale.current.platformLocale
+  val dateLabel = remember(scan.timestampMillis, locale) {
+    SimpleDateFormat("MMM d, yyyy • HH:mm", locale).format(Date(scan.timestampMillis))
   }
 
   Surface(

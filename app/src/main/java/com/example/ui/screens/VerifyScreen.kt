@@ -27,19 +27,25 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Radar
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Tune
@@ -52,6 +58,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +89,8 @@ import com.example.ui.components.GuardButton
 import com.example.ui.components.GuardIconButton
 import com.example.ui.components.GuardOutlinedButton
 import com.example.ui.components.IntegrityGaugeRing
+import com.example.ui.components.QuickFinderDialog
+import com.example.ui.components.QuickFinderTarget
 import com.example.ui.components.RescanPromptBanner
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.StatusPill
@@ -95,20 +107,29 @@ fun VerifyScreen(
   onDismissRescanPrompt: () -> Unit,
   onOpenChecksWithFilter: (CheckFilter) -> Unit,
   onOpenRestore: () -> Unit,
+  onOpenApps: () -> Unit = {},
   onOpenHistory: () -> Unit,
   onOpenSettings: () -> Unit,
   onOpenBackup: () -> Unit = {},
   onOpenSecurityLab: (com.example.ui.LabTab) -> Unit = {},
+  onOpenAiStudio: (() -> Unit)? = null,
+  onOpenAppBuilder: (() -> Unit)? = null,
   performanceMode: com.example.data.PerformanceMode = com.example.data.PerformanceMode.STANDARD,
+  offlineMode: Boolean = false,
+  onToggleOfflineMode: (Boolean) -> Unit = {},
   onCyclePerformanceMode: () -> Unit = {},
   onQuickFastOptimize: () -> Unit = {},
+  onQuickFinderTarget: (QuickFinderTarget) -> Unit = {},
+  onCopyDeviceSpecs: (String) -> Unit = {},
   resetTick: Int = 0,
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalIntegrityColors.current
   val listState = rememberLazyListState()
+  var showQuickFinder by remember { mutableStateOf(false) }
   LaunchedEffect(resetTick) {
     if (resetTick > 0) {
+      showQuickFinder = false
       listState.scrollToItem(0)
     }
   }
@@ -194,12 +215,24 @@ fun VerifyScreen(
           }
 
           Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onOpenAiStudio != null) {
+              GuardIconButton(
+                onClick = onOpenAiStudio,
+                modifier = Modifier.testTag("open_ai_button_verify"),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.AutoAwesome,
+                  contentDescription = "Open Offline Neural AI",
+                  tint = MaterialTheme.colorScheme.secondary,
+                )
+              }
+            }
             GuardIconButton(
               onClick = onOpenBackup,
               modifier = Modifier.testTag("open_backup_button_verify"),
             ) {
               Icon(
-                imageVector = Icons.Filled.CloudUpload,
+                imageVector = Icons.Filled.FolderZip,
                 contentDescription = stringResource(R.string.nav_backup),
                 tint = MaterialTheme.colorScheme.primary,
               )
@@ -239,6 +272,52 @@ fun VerifyScreen(
             onRescan = onRunScan,
             onDismiss = onDismissRescanPrompt,
           )
+        }
+      }
+
+      // Quick Finder Command Palette Strip
+      item {
+        Surface(
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          shape = MaterialTheme.shapes.medium,
+          border = BorderStroke(1.dp, palette.cardBorder),
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable { showQuickFinder = true }
+            .testTag("home_quick_finder_bar"),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.Search,
+              contentDescription = "Open Quick Finder",
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+              text = "Quick Finder: jump to any tool, AI mode, Hz, or theme…",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+              modifier = Modifier.weight(1f),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+              color = MaterialTheme.colorScheme.primaryContainer,
+              shape = RoundedCornerShape(999.dp),
+            ) {
+              Text(
+                text = "17 Tools",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+              )
+            }
+          }
         }
       }
 
@@ -298,6 +377,54 @@ fun VerifyScreen(
               Spacer(modifier = Modifier.width(4.dp))
               Text("Fast Boost", style = MaterialTheme.typography.labelLarge, color = palette.pass)
             }
+          }
+        }
+      }
+
+      // One-tap Offline Mode Cutoff Strip
+      item {
+        Surface(
+          color = if (offlineMode) palette.warnContainer.copy(alpha = 0.4f) else MaterialTheme.colorScheme.surfaceContainer,
+          shape = MaterialTheme.shapes.medium,
+          border = BorderStroke(1.dp, if (offlineMode) palette.warn else palette.cardBorder),
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onToggleOfflineMode(!offlineMode) }
+            .testTag("home_offline_mode_toggle"),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+          ) {
+            Icon(
+              imageVector = if (offlineMode) Icons.Filled.WifiOff else Icons.Filled.Wifi,
+              contentDescription = if (offlineMode) "Offline Mode enabled" else "Online",
+              tint = if (offlineMode) palette.warn else palette.pass,
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = if (offlineMode) "Offline Mode: ON (App Network Blocked)" else "Offline Mode: OFF",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+              Text(
+                text = if (offlineMode) "Ping tests & external links are blocked inside this app" else "Tap to cut all outbound network access inside this app",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            Text(
+              text = if (offlineMode) "OFFLINE" else "ONLINE",
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.Bold,
+              color = if (offlineMode) palette.warn else palette.pass,
+            )
           }
         }
       }
@@ -469,61 +596,272 @@ fun VerifyScreen(
         }
       }
 
-      // Quick Launch: Deep Virus Scanner & ZIP -> APK Lab
+      // Spotlight Studio: Full App Builder & APK Lab (ZIP -> APK)
       item {
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(10.dp),
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = MaterialTheme.shapes.large,
-            border = BorderStroke(1.dp, palette.cardBorder),
-            modifier = Modifier
-              .weight(1f)
-              .clickable { onOpenSecurityLab(com.example.ui.LabTab.VIRUS_SCANNER) }
-              .testTag("verify_open_virus_lab"),
-          ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.padding(14.dp),
+        SectionHeader(
+          eyebrow = "Build & Compile Pipeline",
+          title = "App Builder & ZIP → APK Lab",
+        )
+      }
+
+      item {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          val openBuilderAction = onOpenAppBuilder ?: onOpenAiStudio
+          if (openBuilderAction != null) {
+            Surface(
+              color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+              shape = MaterialTheme.shapes.large,
+              border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.65f)),
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = openBuilderAction)
+                .testTag("verify_open_offline_ai_card"),
             ) {
-              Icon(
-                imageVector = Icons.Filled.BugReport,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
-              )
-              Spacer(modifier = Modifier.width(10.dp))
-              Column(modifier = Modifier.weight(1f)) {
-                Text("Virus Scan", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
-                Text("Apps, APK & EICAR", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(16.dp),
+              ) {
+                Box(
+                  contentAlignment = Alignment.Center,
+                  modifier = Modifier
+                    .size(44.dp)
+                    .background(MaterialTheme.colorScheme.primary, MaterialTheme.shapes.medium),
+                ) {
+                  Icon(
+                    imageVector = Icons.Filled.AutoAwesome,
+                    contentDescription = "Open AI App Builder",
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(22.dp),
+                  )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    Text(
+                      text = "AI Full App Builder",
+                      style = MaterialTheme.typography.titleMedium,
+                      fontWeight = FontWeight.Bold,
+                      color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Surface(
+                      color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                      shape = RoundedCornerShape(999.dp),
+                    ) {
+                      Text(
+                        text = "AI → ZIP",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                      )
+                    }
+                  }
+                  Spacer(modifier = Modifier.height(2.dp))
+                  Text(
+                    text = "Generate complete Gradle + Jetpack Compose project ZIPs offline (or optional online AI), plus virus analysis, code fixer & art synth.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                  imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                  contentDescription = "Launch App Builder",
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(20.dp),
+                )
               }
             }
           }
+
           Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
+            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
             shape = MaterialTheme.shapes.large,
-            border = BorderStroke(1.dp, palette.cardBorder),
+            border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f)),
             modifier = Modifier
-              .weight(1f)
+              .fillMaxWidth()
               .clickable { onOpenSecurityLab(com.example.ui.LabTab.ZIP_TO_APK) }
               .testTag("verify_open_zip_lab"),
           ) {
             Row(
               verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.padding(14.dp),
+              modifier = Modifier.padding(16.dp),
             ) {
-              Icon(
-                imageVector = Icons.Filled.FolderZip,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.size(22.dp),
-              )
-              Spacer(modifier = Modifier.width(10.dp))
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                  .size(44.dp)
+                  .background(MaterialTheme.colorScheme.secondary, MaterialTheme.shapes.medium),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.FolderZip,
+                  contentDescription = "Open APK Lab",
+                  tint = MaterialTheme.colorScheme.onSecondary,
+                  modifier = Modifier.size(22.dp),
+                )
+              }
+              Spacer(modifier = Modifier.width(12.dp))
               Column(modifier = Modifier.weight(1f)) {
-                Text("ZIP → APK Kit", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
-                Text("Audit & build kit", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  Text(
+                    text = "APK Lab (ZIP → APK)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                  )
+                  Surface(
+                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(999.dp),
+                  ) {
+                    Text(
+                      text = "3 ENGINES",
+                      style = MaterialTheme.typography.labelSmall,
+                      fontWeight = FontWeight.Bold,
+                      color = MaterialTheme.colorScheme.secondary,
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                  }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                  text = "Extract .apk offline, compile source ZIPs via GitHub Actions in-app, or copy build-apk-local.sh & run zip2apk in VM terminal.",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              Spacer(modifier = Modifier.width(8.dp))
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = "Open APK Lab",
+                tint = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+          }
+
+          // Quick Utility Grid for Virus Scan, Apps & microG, Restore, and Cloud Backup
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Surface(
+              color = MaterialTheme.colorScheme.surfaceContainer,
+              shape = MaterialTheme.shapes.large,
+              border = BorderStroke(1.dp, palette.cardBorder),
+              modifier = Modifier
+                .weight(1f)
+                .clickable { onOpenSecurityLab(com.example.ui.LabTab.VIRUS_SCANNER) }
+                .testTag("verify_open_virus_lab"),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(12.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.BugReport,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Text("Virus Scan", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  Text("Apps, APK & EICAR", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+              }
+            }
+            Surface(
+              color = MaterialTheme.colorScheme.surfaceContainer,
+              shape = MaterialTheme.shapes.large,
+              border = BorderStroke(1.dp, palette.cardBorder),
+              modifier = Modifier
+                .weight(1f)
+                .clickable(onClick = onOpenApps)
+                .testTag("verify_open_apps"),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(12.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Apps,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.secondary,
+                  modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Text("Apps & microG", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  Text("Packages & ReVanced", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+              }
+            }
+          }
+
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Surface(
+              color = MaterialTheme.colorScheme.surfaceContainer,
+              shape = MaterialTheme.shapes.large,
+              border = BorderStroke(1.dp, palette.cardBorder),
+              modifier = Modifier
+                .weight(1f)
+                .clickable(onClick = onOpenRestore)
+                .testTag("verify_open_restore"),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(12.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Build,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.tertiary,
+                  modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Text("Fix & Restore", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  Text("OEM & Keystore tools", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+              }
+            }
+            Surface(
+              color = MaterialTheme.colorScheme.surfaceContainer,
+              shape = MaterialTheme.shapes.large,
+              border = BorderStroke(1.dp, palette.cardBorder),
+              modifier = Modifier
+                .weight(1f)
+                .clickable(onClick = onOpenBackup)
+                .testTag("verify_open_backup"),
+            ) {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(12.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.CloudUpload,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Text("Backup & Cloud", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  Text("ZIP, GitHub & WebDAV", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
               }
             }
           }
@@ -667,11 +1005,33 @@ fun VerifyScreen(
         }
 
         item {
-          DeviceProfileCard(profile = scan.profile)
+          DeviceProfileCard(
+            profile = scan.profile,
+            onCopySpecs = {
+              val summary = buildString {
+                appendLine("DeviceGuard VM + AI — Hardware Snapshot")
+                appendLine("Device: ${scan.profile.manufacturer} ${scan.profile.model} (${scan.profile.device})")
+                appendLine("Android: ${scan.profile.androidVersion} (SDK ${scan.profile.sdkInt})")
+                appendLine("Security Patch: ${scan.profile.securityPatch}")
+                appendLine("Build: ${scan.profile.buildType} • ${scan.profile.buildTags}")
+                appendLine("Verified Boot: ${scan.profile.verifiedBootState}")
+                appendLine("Keystore: ${scan.profile.keystoreLevel}")
+                appendLine("Hardware: ${scan.profile.hardware}")
+              }
+              onCopyDeviceSpecs(summary)
+            },
+          )
         }
       }
 
       item { Spacer(modifier = Modifier.height(12.dp)) }
+    }
+
+    if (showQuickFinder) {
+      QuickFinderDialog(
+        onDismiss = { showQuickFinder = false },
+        onSelectTarget = onQuickFinderTarget,
+      )
     }
   }
 }
@@ -835,7 +1195,10 @@ private fun PriorityIssueRow(
 }
 
 @Composable
-private fun DeviceProfileCard(profile: DeviceProfile) {
+private fun DeviceProfileCard(
+  profile: DeviceProfile,
+  onCopySpecs: () -> Unit = {},
+) {
   val palette = LocalIntegrityColors.current
   Surface(
     color = MaterialTheme.colorScheme.surfaceContainer,
@@ -844,21 +1207,40 @@ private fun DeviceProfileCard(profile: DeviceProfile) {
     modifier = Modifier.fillMaxWidth(),
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-          imageVector = Icons.Outlined.PhoneAndroid,
-          contentDescription = null,
-          tint = MaterialTheme.colorScheme.secondary,
-          modifier = Modifier.size(18.dp),
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-          text = "${profile.manufacturer} ${profile.model}",
-          style = MaterialTheme.typography.titleMedium,
-          color = MaterialTheme.colorScheme.onBackground,
-        )
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+          Icon(
+            imageVector = Icons.Outlined.PhoneAndroid,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = "${profile.manufacturer} ${profile.model}",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+        GuardIconButton(
+          onClick = onCopySpecs,
+          modifier = Modifier.testTag("copy_device_specs_button"),
+        ) {
+          Icon(
+            imageVector = Icons.Filled.ContentCopy,
+            contentDescription = "Copy hardware snapshot",
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp),
+          )
+        }
       }
-      Spacer(modifier = Modifier.height(12.dp))
+      Spacer(modifier = Modifier.height(10.dp))
       ProfileSpecRow("Android / API", "${profile.androidVersion} (SDK ${profile.sdkInt})")
       ProfileSpecRow("Security Patch", profile.securityPatch)
       ProfileSpecRow("Build", "${profile.buildType} • ${profile.buildTags}")

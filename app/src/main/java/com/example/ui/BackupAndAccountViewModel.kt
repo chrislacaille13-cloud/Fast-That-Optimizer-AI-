@@ -4,24 +4,33 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.core.backup.CloudSyncClient
 import com.example.core.backup.LocalBackupManager
 import com.example.core.scanner.RemediationExecutor
-import com.example.data.cloud.CloudBackup
-import com.example.data.cloud.CloudBackupRepository
-import com.example.data.cloud.CloudBackupsStreamState
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
+import com.example.data.CloudProviderMode
+import com.example.data.UserPreferencesRepository
+import com.example.data.UserSettings
+import java.io.File
+import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.File
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+
+data class CloudConfigDraft(
+  val mode: CloudProviderMode,
+  val githubToken: String = "",
+  val githubGistId: String = "",
+  val githubRepo: String = "",
+  val githubBranch: String = "main",
+  val githubPath: String = "backups/deviceguard_cloud_backup.json",
+  val customUrl: String = "",
+  val customUsernameOrTable: String = "",
+  val customSecret: String = "",
+  val customSlotOrHeader: String = "primary",
+)
 
 data class BackupUiState(
   val isBusy: Boolean = false,
@@ -30,161 +39,224 @@ data class BackupUiState(
   val errorMessage: String? = null,
   val pendingSaveFolderZip: File? = null,
   val lastFolderBackupSummary: String? = null,
-  val lastCloudBackupLabel: String? = null,
+  val settings: UserSettings = UserSettings(),
+  val cloudTestBanner: String? = null,
 )
 
+/**
+ * Manages on-device ZIP backups plus optional user-owned Cloud Sync
+ * (GitHub Private Gist, GitHub Private Repo, WebDAV, Supabase REST, and Custom HTTPS).
+ */
 class BackupAndAccountViewModel(
-  private val cloudBackupRepository: CloudBackupRepository,
   private val localBackupManager: LocalBackupManager,
   private val remediationExecutor: RemediationExecutor,
+  private val preferencesRepository: UserPreferencesRepository,
+  private val cloudSyncClient: CloudSyncClient,
 ) : ViewModel() {
 
   private val _uiState = MutableStateFlow(BackupUiState())
   val uiState: StateFlow<BackupUiState> = _uiState.asStateFlow()
 
-  private fun safeCurrentUser() = runCatching { Firebase.auth.currentUser }.getOrNull()
-
-  val cloudBackupsState: StateFlow<CloudBackupsStreamState> =
-    cloudBackupRepository.observeBackups()
-      .stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = if (safeCurrentUser() != null) {
-          CloudBackupsStreamState.Loading
-        } else {
-          CloudBackupsStreamState.SignedOut
-        },
-      )
-
   init {
     viewModelScope.launch {
-      val user = safeCurrentUser()
-      if (user != null) {
-        cloudBackupRepository.upsertUserProfile(user.displayName)
+      preferencesRepository.userSettings.collect { userSettings ->
+        _uiState.update { it.copy(settings = userSettings) }
       }
     }
   }
 
   fun clearMessages() {
-    _uiState.update { it.copy(statusMessage = null, errorMessage = null) }
+    _uiState.update { it.copy(statusMessage = null, errorMessage = null, cloudTestBanner = null) }
   }
 
-  fun clearPendingFolderZip() {
-    _uiState.update { it.copy(pendingSaveFolderZip = null) }
-  }
-
-  fun backupAppToGoogleAccount(customLabel: String = "") {
-    if (_uiState.value.isBusy) return
-    if (safeCurrentUser() == null) {
-      _uiState.update {
-        it.copy(errorMessage = "Sign in with Google first to save backups to your Google account.")
-      }
-      return
-    }
+  fun selectCloudProvider(mode: CloudProviderMode) {
     viewModelScope.launch {
+      preferencesRepository.setCloudProviderMode(mode)
+      _uiState.update { it.copy(cloudTestBanner = null, errorMessage = null) }
+    }
+  }
+
+  fun saveCloudConfig(draft: CloudConfigDraft) {
+    viewModelScope.launch {
+      persistDraft(draft)
       _uiState.update {
         it.copy(
-          isBusy = true,
-          busyMessage = "Preparing encrypted cloud snapshot…",
-          statusMessage = null,
+          statusMessage = "Saved ${draft.mode.label} sync configuration securely on-device.",
           errorMessage = null,
         )
       }
-      val bundleResult = runCatching { localBackupManager.buildAppBackupBundle(forCloud = true) }
-      val bundle = bundleResult.getOrElse { err ->
+    }
+  }
+
+  fun testCloudConnection(draft: CloudConfigDraft) {
+    if (_uiState.value.isBusy) return
+    viewModelScope.launch {
+      persistDraft(draft)
+      val current = preferencesRepository.userSettings.first()
+      _uiState.update {
+        it.copy(
+          isBusy = true,
+          busyMessage = "Testing ${draft.mode.label} connection…",
+          statusMessage = null,
+          errorMessage = null,
+          cloudTestBanner = null,
+        )
+      }
+      cloudSyncClient.testConnection(current)
+        .onSuccess { res ->
+          _uiState.update {
+            it.copy(
+              isBusy = false,
+              cloudTestBanner = res.detail,
+              statusMessage = res.detail,
+            )
+          }
+        }
+        .onFailure { err ->
+          _uiState.update {
+            it.copy(
+              isBusy = false,
+              errorMessage = err.message ?: "Cloud connection test failed.",
+            )
+          }
+        }
+    }
+  }
+
+  fun pushCloudBackup(draft: CloudConfigDraft) {
+    if (_uiState.value.isBusy) return
+    viewModelScope.launch {
+      persistDraft(draft)
+      val current = preferencesRepository.userSettings.first()
+      if (current.offlineMode) {
         _uiState.update {
-          it.copy(isBusy = false, errorMessage = err.message ?: "Failed to collect app data.")
+          it.copy(errorMessage = "Offline Mode is ON. Disable Offline Mode in Settings or Verify before syncing.")
         }
         return@launch
       }
-
-      val defaultLabel = "Cloud Backup " +
-        SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date())
-      val label = customLabel.trim().ifBlank { defaultLabel }
-
-      val saveResult = cloudBackupRepository.saveCloudBackup(
-        label = label,
-        payloadJson = bundle.json,
-        checksumSha256 = bundle.checksumSha256,
-        scanCount = bundle.scanCount,
-        malwareLogCount = bundle.malwareLogCount,
-        chatCount = bundle.chatCount,
-        checklistCount = bundle.checklistCount,
-      )
-
-      saveResult
-        .onSuccess {
-          val kb = (bundle.sizeBytes / 1024.0).coerceAtLeast(0.1)
-          _uiState.update {
-            it.copy(
-              isBusy = false,
-              lastCloudBackupLabel = label,
-              statusMessage = "Saved \"$label\" to your Google account (${String.format(Locale.US, "%.1f KB", kb)}).",
-            )
-          }
-        }
-        .onFailure { err ->
-          _uiState.update {
-            it.copy(
-              isBusy = false,
-              errorMessage = err.message ?: "Could not upload backup to Google account.",
-            )
-          }
-        }
-    }
-  }
-
-  fun restoreFromCloudBackup(backup: CloudBackup) {
-    if (_uiState.value.isBusy) return
-    viewModelScope.launch {
       _uiState.update {
         it.copy(
           isBusy = true,
-          busyMessage = "Verifying checksum & restoring backup…",
+          busyMessage = "Encrypting snapshot & uploading to ${draft.mode.label}…",
           statusMessage = null,
           errorMessage = null,
         )
       }
-      val result = runCatching {
-        localBackupManager.restoreFromJsonPayload(
-          payloadJson = backup.payloadJson,
-          expectedChecksumSha256 = backup.checksumSha256,
-        )
-      }
-      result
-        .onSuccess { s ->
+      val bundle = localBackupManager.buildAppBackupBundle(forCloud = true)
+      cloudSyncClient.pushBackup(current, bundle)
+        .onSuccess { res ->
+          if (!res.updatedGistId.isNullOrBlank() && res.updatedGistId != current.githubGistId) {
+            preferencesRepository.updateGitHubGistId(res.updatedGistId)
+          }
+          preferencesRepository.recordCloudSyncResult(res.summary)
           _uiState.update {
             it.copy(
               isBusy = false,
-              statusMessage = "Restored ${s.scansRestored} scans, ${s.malwareLogsRestored} virus logs, ${s.chatsRestored} chats & ${s.checklistRestored} checklist items (SHA-256 verified).",
+              statusMessage = res.summary,
+              cloudTestBanner = res.summary,
             )
           }
         }
         .onFailure { err ->
           _uiState.update {
-            it.copy(isBusy = false, errorMessage = err.message ?: "Could not restore cloud backup.")
+            it.copy(
+              isBusy = false,
+              errorMessage = err.message ?: "Cloud upload failed.",
+            )
           }
         }
     }
   }
 
-  fun deleteCloudBackup(backup: CloudBackup) {
+  fun restoreFromCloudBackup(draft: CloudConfigDraft) {
     if (_uiState.value.isBusy) return
     viewModelScope.launch {
-      _uiState.update {
-        it.copy(isBusy = true, busyMessage = "Deleting cloud backup…", statusMessage = null, errorMessage = null)
+      persistDraft(draft)
+      val current = preferencesRepository.userSettings.first()
+      if (current.offlineMode) {
+        _uiState.update {
+          it.copy(errorMessage = "Offline Mode is ON. Disable Offline Mode before pulling from cloud.")
+        }
+        return@launch
       }
-      cloudBackupRepository.deleteBackup(backup.id)
-        .onSuccess {
-          _uiState.update {
-            it.copy(isBusy = false, statusMessage = "Deleted \"${backup.label}\" from your Google account.")
-          }
+      _uiState.update {
+        it.copy(
+          isBusy = true,
+          busyMessage = "Downloading & verifying backup from ${draft.mode.label}…",
+          statusMessage = null,
+          errorMessage = null,
+        )
+      }
+      cloudSyncClient.pullBackup(current)
+        .onSuccess { pulled ->
+          localBackupManager.restoreFromCloudEnvelopeOrRaw(pulled.rawJson)
+            .onSuccess { s ->
+              val checkLabel = if (s.verifiedChecksum) "SHA-256 verified" else "imported"
+              val msg = "Cloud restored: ${s.scansRestored} scans, ${s.malwareLogsRestored} virus logs, ${s.chatsRestored} chats & ${s.checklistRestored} checklist items ($checkLabel)."
+              preferencesRepository.recordCloudSyncResult(msg)
+              _uiState.update {
+                it.copy(
+                  isBusy = false,
+                  statusMessage = msg,
+                  cloudTestBanner = pulled.summary,
+                )
+              }
+            }
+            .onFailure { err ->
+              _uiState.update {
+                it.copy(
+                  isBusy = false,
+                  errorMessage = err.message ?: "Downloaded cloud payload failed integrity verification.",
+                )
+              }
+            }
         }
         .onFailure { err ->
           _uiState.update {
-            it.copy(isBusy = false, errorMessage = err.message ?: "Failed to delete backup.")
+            it.copy(
+              isBusy = false,
+              errorMessage = err.message ?: "Cloud restore failed.",
+            )
           }
         }
+    }
+  }
+
+  fun clearCloudCredentials() {
+    viewModelScope.launch {
+      preferencesRepository.clearCloudCredentials()
+      _uiState.update {
+        it.copy(
+          statusMessage = "Cleared saved cloud tokens and endpoint settings from this device.",
+          errorMessage = null,
+          cloudTestBanner = null,
+        )
+      }
+    }
+  }
+
+  private suspend fun persistDraft(draft: CloudConfigDraft) {
+    when (draft.mode) {
+      CloudProviderMode.NONE -> preferencesRepository.setCloudProviderMode(CloudProviderMode.NONE)
+      CloudProviderMode.GITHUB_GIST, CloudProviderMode.GITHUB_REPO -> {
+        preferencesRepository.saveGitHubCloudConfig(
+          mode = draft.mode,
+          token = draft.githubToken,
+          gistId = draft.githubGistId,
+          repoOwnerSlashName = draft.githubRepo,
+          branch = draft.githubBranch,
+          path = draft.githubPath,
+        )
+      }
+      CloudProviderMode.WEBDAV, CloudProviderMode.SUPABASE, CloudProviderMode.CUSTOM_REST -> {
+        preferencesRepository.saveCustomCloudConfig(
+          mode = draft.mode,
+          url = draft.customUrl,
+          usernameOrTable = draft.customUsernameOrTable,
+          secret = draft.customSecret,
+          slotOrHeader = draft.customSlotOrHeader,
+        )
+      }
     }
   }
 
@@ -212,23 +284,23 @@ class BackupAndAccountViewModel(
     }
   }
 
-  fun shareAppBackupToCloudDrive() {
+  fun shareAppBackupZip() {
     if (_uiState.value.isBusy) return
     viewModelScope.launch {
       _uiState.update {
-        it.copy(isBusy = true, busyMessage = "Creating ZIP for Google Drive / OneDrive…", statusMessage = null, errorMessage = null)
+        it.copy(isBusy = true, busyMessage = "Preparing backup ZIP to save or share…", statusMessage = null, errorMessage = null)
       }
       localBackupManager.createShareableAppBackupZip()
         .onSuccess { (file, _) ->
           remediationExecutor.shareFile(
             file = file,
             mimeType = "application/zip",
-            subject = "Fast-Test Optimizer (AI) Backup — Choose Google Drive or OneDrive",
+            subject = "DeviceGuard VM + AI Local Backup ZIP",
           )
           _uiState.update {
             it.copy(
               isBusy = false,
-              statusMessage = "Backup ZIP ready! Pick Google Drive, OneDrive, or Files in the share sheet.",
+              statusMessage = "Backup ZIP ready! Pick Files or any destination in the share sheet.",
             )
           }
         }
@@ -261,7 +333,7 @@ class BackupAndAccountViewModel(
               isBusy = false,
               pendingSaveFolderZip = res.zipFile,
               lastFolderBackupSummary = summary,
-              statusMessage = "Folder archive ready ($summary). Save it locally or upload to Google Drive / OneDrive.",
+              statusMessage = "Folder archive ready ($summary). Save it to your phone or share the ZIP.",
             )
           }
         }
@@ -296,15 +368,15 @@ class BackupAndAccountViewModel(
     }
   }
 
-  fun sharePendingFolderZipToCloud() {
+  fun sharePendingFolderZip() {
     val file = _uiState.value.pendingSaveFolderZip ?: return
     remediationExecutor.shareFile(
       file = file,
       mimeType = "application/zip",
-      subject = "Fast-Test Optimizer (AI) Phone Folder Backup — Google Drive / OneDrive",
+      subject = "DeviceGuard VM + AI Phone Folder Backup ZIP",
     )
     _uiState.update {
-      it.copy(statusMessage = "Choose Google Drive, OneDrive, or any destination in the share sheet.")
+      it.copy(statusMessage = "Backup ZIP ready! Pick any local folder or app in the share sheet.")
     }
   }
 
@@ -333,16 +405,18 @@ class BackupAndAccountViewModel(
   }
 
   class Factory(
-    private val cloudBackupRepository: CloudBackupRepository,
     private val localBackupManager: LocalBackupManager,
     private val remediationExecutor: RemediationExecutor,
+    private val preferencesRepository: UserPreferencesRepository,
+    private val cloudSyncClient: CloudSyncClient,
   ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
       return BackupAndAccountViewModel(
-        cloudBackupRepository = cloudBackupRepository,
         localBackupManager = localBackupManager,
         remediationExecutor = remediationExecutor,
+        preferencesRepository = preferencesRepository,
+        cloudSyncClient = cloudSyncClient,
       ) as T
     }
   }

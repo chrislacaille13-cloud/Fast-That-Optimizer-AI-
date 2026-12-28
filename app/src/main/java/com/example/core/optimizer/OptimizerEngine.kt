@@ -4,12 +4,18 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.hardware.display.DisplayManager
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Debug
 import android.os.PowerManager
 import android.os.SystemClock
+import android.view.Display
+import coil.imageLoader
 import com.example.data.PerformanceMode
 import java.io.File
+import java.util.Locale
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -21,36 +27,46 @@ enum class OptimizerProfile(
   val suggestedMode: PerformanceMode? = null,
 ) {
   FAST(
-    label = "Fast",
-    tagline = "Instant cache sweep, memory reclaim hint & Ultra Fast UI switch",
+    label = "Turbo Clean",
+    tagline = "Instant cache + Coil bitmap purge, heap compaction & Turbo UI switch",
     estimatedTime = "~1s",
     suggestedMode = PerformanceMode.FAST_HOME,
   ),
   REGULAR(
-    label = "Regular",
-    tagline = "Balanced cache clean, thermal & storage health check",
+    label = "Balanced",
+    tagline = "Safe cache sweep, heap snapshot, thermal & adaptive refresh tuning",
     estimatedTime = "~2s",
     suggestedMode = PerformanceMode.STANDARD,
   ),
   GAMING(
-    label = "Gaming Boost",
-    tagline = "Deep purge, max Hz display lock, awake mode & thermal readiness check",
+    label = "Esports Boost",
+    tagline = "Purges cache/image buffers, activates Sustained Performance & locks max Hz",
     estimatedTime = "~2s",
     suggestedMode = PerformanceMode.GAMING,
   ),
   DEEP(
     label = "Deep Clean",
-    tagline = "Clears diagnostic cache, stale build kits, orphan attachments & audits uptime",
+    tagline = "Sweeps diagnostic cache, stale build kits, orphan attachments & Dalvik/native heaps",
     estimatedTime = "~3s",
     suggestedMode = null,
   ),
   BATTERY(
-    label = "Battery Saver",
-    tagline = "Switches to lean visuals & audits drain signals like heat, VPN & refresh rate",
+    label = "Eco Max",
+    tagline = "Drops to 60Hz refresh cap, strips glow/motion effects & audits power drain",
     estimatedTime = "~2s",
-    suggestedMode = PerformanceMode.FAST_HOME,
+    suggestedMode = PerformanceMode.BATTERY_EXTREME,
   ),
 }
+
+data class DisplayHardwareInfo(
+  val activeRefreshHz: Float,
+  val supportedHzList: List<Int>,
+  val cpuCoreCount: Int,
+  val cpuFreqLabel: String,
+  val thermalLabel: String,
+  val batteryTempC: Float,
+  val isThermalWarm: Boolean,
+)
 
 data class OptimizerActionReceipt(
   val profile: OptimizerProfile,
@@ -60,6 +76,12 @@ data class OptimizerActionReceipt(
   val filesRemoved: Int,
   val ramBeforeMb: Long,
   val ramAfterMb: Long,
+  val dalvikBeforeMb: Float,
+  val dalvikAfterMb: Float,
+  val nativeBeforeMb: Float,
+  val nativeAfterMb: Float,
+  val activeRefreshHz: Float,
+  val cpuFreqLabel: String,
   val batteryTempC: Float,
   val thermalLabel: String,
   val uptimeHours: Long,
@@ -67,12 +89,38 @@ data class OptimizerActionReceipt(
   val tips: List<String>,
 ) {
   val ramDeltaMb: Long get() = ramAfterMb - ramBeforeMb
+  val heapReclaimedMb: Float get() = (dalvikBeforeMb - dalvikAfterMb).coerceAtLeast(0f)
 }
 
 class OptimizerEngine(private val context: Context) {
 
+  fun readHardwareSnapshot(): DisplayHardwareInfo {
+    val dm = context.getSystemService(DisplayManager::class.java)
+    val display = dm?.getDisplay(Display.DEFAULT_DISPLAY)
+    val activeHz = display?.mode?.refreshRate ?: 60f
+    val modes = display?.supportedModes
+      ?.map { it.refreshRate.roundToInt() }
+      ?.distinct()
+      ?.sorted()
+      ?.ifEmpty { listOf(activeHz.roundToInt()) }
+      ?: listOf(60)
+    val tempC = readBatteryTempC()
+    val thermal = readThermalLabel()
+    val warm = tempC >= 41f || thermal in listOf("Moderate", "Severe", "Critical", "Throttled")
+    return DisplayHardwareInfo(
+      activeRefreshHz = activeHz,
+      supportedHzList = modes,
+      cpuCoreCount = Runtime.getRuntime().availableProcessors().coerceAtLeast(1),
+      cpuFreqLabel = readCpuFreqSummary(),
+      thermalLabel = thermal,
+      batteryTempC = tempC,
+      isThermalWarm = warm,
+    )
+  }
+
   suspend fun runOptimization(
     profile: OptimizerProfile,
+    trimImageMemory: Boolean = true,
     onProgress: (Float, String) -> Unit = { _, _ -> },
   ): OptimizerActionReceipt = withContext(Dispatchers.IO) {
     val startMs = System.currentTimeMillis()
@@ -82,21 +130,41 @@ class OptimizerEngine(private val context: Context) {
     var filesRemoved = 0
 
     val ramBefore = readAvailableRamMb()
-    onProgress(0.15f, "Measuring current RAM & thermal baseline…")
+    val dalvikBefore = readDalvikHeapUsedMb()
+    val nativeBefore = Debug.getNativeHeapAllocatedSize() / (1024f * 1024f)
+    onProgress(0.14f, "Sampling system RAM, Dalvik & native heap…")
 
-    // 1. Always purge temp cache files safely
-    onProgress(0.35f, "Purging temporary diagnostic cache…")
+    // 1. Purge temporary diagnostic & share cache safely
+    onProgress(0.32f, "Sweeping temporary diagnostic & build cache…")
     val (cacheBytes, cacheCount) = clearDirContents(context.cacheDir, preserveSubdirs = false)
     bytesFreed += cacheBytes
     filesRemoved += cacheCount
-    steps += if (cacheCount > 0) "Cleared $cacheCount cached item(s) (${formatMb(cacheBytes)})" else "Cache was already spotless (0 B)"
+    steps += if (cacheCount > 0) "Swept $cacheCount cached item(s) (${formatMb(cacheBytes)})" else "App cache was already clean (0 B)"
 
-    // 2. Profile-specific deep steps
-    if (profile == OptimizerProfile.DEEP || profile == OptimizerProfile.GAMING) {
-      onProgress(0.55f, "Sweeping stale attachment & shared kit buffers…")
+    // 2. Purge Coil in-memory & disk image caches when enabled
+    if (trimImageMemory) {
+      onProgress(0.48f, "Releasing Coil bitmap & texture buffers…")
+      runCatching {
+        val loader = context.imageLoader
+        val memBefore = loader.memoryCache?.size ?: 0
+        loader.memoryCache?.clear()
+        val diskBytes = loader.diskCache?.size ?: 0L
+        loader.diskCache?.clear()
+        bytesFreed += diskBytes
+        if (memBefore > 0 || diskBytes > 0L) {
+          steps += "Cleared decoded bitmap memory (${memBefore} entries) & disk cache (${formatMb(diskBytes)})"
+        } else {
+          steps += "Bitmap memory pool already lean"
+        }
+      }
+    }
+
+    // 3. Profile-specific deep cleanup of stale buffers
+    if (profile == OptimizerProfile.DEEP || profile == OptimizerProfile.GAMING || profile == OptimizerProfile.BATTERY) {
+      onProgress(0.64f, "Purging orphaned AI images & stale shared kits…")
       val aiDir = File(context.filesDir, "ai_images")
+      val cutoff = System.currentTimeMillis() - 60L * 60L * 1000L
       if (aiDir.exists()) {
-        val cutoff = System.currentTimeMillis() - 60L * 60L * 1000L // temp attach_* older than 1h
         aiDir.listFiles()?.forEach { f ->
           if (f.name.startsWith("attach_") && f.lastModified() < cutoff) {
             val len = f.length()
@@ -107,43 +175,62 @@ class OptimizerEngine(private val context: Context) {
           }
         }
       }
-      steps += "Checked orphaned temporary AI photo buffers"
+      val sharedBuildsDir = File(context.cacheDir, "shared_builds")
+      if (sharedBuildsDir.exists()) {
+        val (sb, sc) = clearDirContents(sharedBuildsDir, preserveSubdirs = false)
+        bytesFreed += sb
+        filesRemoved += sc
+      }
+      steps += "Checked stale attachments & build temp files"
     }
 
+    // 4. Dalvik heap compaction & finalization
+    onProgress(0.78f, "Compacting Dalvik & native heap allocations…")
     if (profile == OptimizerProfile.FAST || profile == OptimizerProfile.GAMING || profile == OptimizerProfile.DEEP) {
-      onProgress(0.72f, "Releasing unused app memory heap…")
-      System.gc()
-      delay(180L)
-      steps += "Released reclaimable JVM memory inside Fast-Test Optimizer (AI)"
+      Runtime.getRuntime().gc()
+      delay(160L)
+      Runtime.getRuntime().gc()
+      val dalvikNow = readDalvikHeapUsedMb()
+      val delta = (dalvikBefore - dalvikNow).coerceAtLeast(0f)
+      steps += String.format(
+        Locale.US,
+        "Compacted JVM heap (%.1f MB → %.1f MB, reclaimed %.1f MB)",
+        dalvikBefore,
+        dalvikNow,
+        delta,
+      )
     }
 
-    // 3. Telemetry audit for honest actionable tips
-    onProgress(0.88f, "Evaluating heat, uptime & battery readiness…")
-    val tempC = readBatteryTempC()
-    val thermalLabel = readThermalLabel()
+    // 5. Telemetry audit for hardware status & thermal guard
+    onProgress(0.90f, "Evaluating CPU clocks, Hz mode & thermals…")
+    val hw = readHardwareSnapshot()
     val uptimeHours = SystemClock.elapsedRealtime() / (1000L * 60L * 60L)
 
     when {
-      tempC >= 42f -> tips += "Battery is warm (${"%.1f".format(tempC)}°C). Remove phone case and pause charging before heavy gaming."
-      profile == OptimizerProfile.GAMING -> tips += "Thermal headroom looks solid (${"%.1f".format(tempC)}°C) for sustained FPS."
+      hw.isThermalWarm ->
+        tips += "Thermal Guard alert: ${"%.1f".format(hw.batteryTempC)}°C (${hw.thermalLabel}). Auto Thermal Guard will step down peak Hz to prevent throttling."
+      profile == OptimizerProfile.GAMING ->
+        tips += "Thermal headroom clear (${"%.1f".format(hw.batteryTempC)}°C • ${hw.activeRefreshHz.roundToInt()}Hz active • Sustained Boost ready)."
     }
     if (uptimeHours >= 168L) {
-      tips += "Device uptime is ${uptimeHours / 24} days. A quick reboot clears OS kernel caches for noticeably smoother scrolling."
+      tips += "Device uptime is ${uptimeHours / 24} days — a reboot refreshes Android kernel slab caches."
     }
     if (profile == OptimizerProfile.FAST) {
-      tips += "Ultra Fast UI mode active: ambient glows and heavy animations inside Fast-Test Optimizer (AI) are disabled."
+      tips += "Turbo UI active: ambient Canvas glows trimmed while preserving high-Hz responsiveness."
     }
     if (profile == OptimizerProfile.GAMING) {
-      tips += "Tip: Enable Do Not Disturb and set system Animation Scale to 0.5x in Developer Options for snappier launches."
+      tips += "For system-wide 0.5x window transitions, tap 'Copy 0.5x ADB' or open Dev Anim Scale."
     }
     if (profile == OptimizerProfile.BATTERY) {
-      tips += "Open Display Settings to lower timeout/brightness or switch to system Battery Saver."
+      tips += "Eco Max active: locked to 60Hz cap and minimal visual effects for peak battery endurance."
     }
     if (tips.isEmpty()) {
-      tips += "System metrics look healthy. No extra intervention required."
+      tips += "Hardware metrics look balanced (${hw.cpuCoreCount} cores • ${hw.cpuFreqLabel})."
     }
 
     val ramAfter = readAvailableRamMb()
+    val dalvikAfter = readDalvikHeapUsedMb()
+    val nativeAfter = Debug.getNativeHeapAllocatedSize() / (1024f * 1024f)
     onProgress(1f, "Optimization complete!")
 
     OptimizerActionReceipt(
@@ -154,8 +241,14 @@ class OptimizerEngine(private val context: Context) {
       filesRemoved = filesRemoved,
       ramBeforeMb = ramBefore,
       ramAfterMb = ramAfter,
-      batteryTempC = tempC,
-      thermalLabel = thermalLabel,
+      dalvikBeforeMb = dalvikBefore,
+      dalvikAfterMb = dalvikAfter,
+      nativeBeforeMb = nativeBefore,
+      nativeAfterMb = nativeAfter,
+      activeRefreshHz = hw.activeRefreshHz,
+      cpuFreqLabel = hw.cpuFreqLabel,
+      batteryTempC = hw.batteryTempC,
+      thermalLabel = hw.thermalLabel,
       uptimeHours = uptimeHours,
       stepsCompleted = steps,
       tips = tips,
@@ -183,6 +276,28 @@ class OptimizerEngine(private val context: Context) {
       }
     }
     return bytes to count
+  }
+
+  private fun readDalvikHeapUsedMb(): Float {
+    val rt = Runtime.getRuntime()
+    val used = (rt.totalMemory() - rt.freeMemory()).coerceAtLeast(0L)
+    return used / (1024f * 1024f)
+  }
+
+  private fun readCpuFreqSummary(): String {
+    val curKhz = runCatching {
+      File("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq").takeIf { it.canRead() }
+        ?.readText()?.trim()?.toLongOrNull()
+    }.getOrNull()
+    val maxKhz = runCatching {
+      File("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq").takeIf { it.canRead() }
+        ?.readText()?.trim()?.toLongOrNull()
+    }.getOrNull()
+    return when {
+      curKhz != null && maxKhz != null -> String.format(Locale.US, "%.2f/%.2f GHz", curKhz / 1_000_000f, maxKhz / 1_000_000f)
+      curKhz != null -> String.format(Locale.US, "%.2f GHz", curKhz / 1_000_000f)
+      else -> "${Runtime.getRuntime().availableProcessors()} cores (${Build.SUPPORTED_ABIS.firstOrNull() ?: "ARM"})"
+    }
   }
 
   private fun readAvailableRamMb(): Long {
@@ -214,6 +329,6 @@ class OptimizerEngine(private val context: Context) {
   private fun formatMb(bytes: Long): String {
     val kb = bytes / 1024.0
     val mb = kb / 1024.0
-    return if (mb >= 1.0) "%.1f MB".format(mb) else "%.0f KB".format(kb)
+    return if (mb >= 1.0) String.format(Locale.US, "%.1f MB", mb) else String.format(Locale.US, "%.0f KB", kb)
   }
 }

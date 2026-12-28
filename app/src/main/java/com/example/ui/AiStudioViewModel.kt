@@ -13,35 +13,21 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.core.ai.OfflineAiEngine
+import com.example.core.ai.OfflineAppProjectBuilder
+import com.example.core.ai.OfflineArtSynth
+import com.example.core.ai.OfflineBrainStats
+import com.example.core.ai.OnlineAiClient
 import com.example.data.SecurityAndAiRepository
+import com.example.data.UserPreferencesRepository
 import com.example.data.local.AiConversationEntity
 import com.example.data.local.AiMessageEntity
-import com.google.firebase.Firebase
-import com.google.firebase.FirebaseApp
-import com.google.firebase.ai.GenerativeModel
-import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.AspectRatio
-import com.google.firebase.ai.type.Content
-import com.google.firebase.ai.type.ImageConfig
-import com.google.firebase.ai.type.ImagePart
-import com.google.firebase.ai.type.ImageSize
-import com.google.firebase.ai.type.QuotaExceededException
-import com.google.firebase.ai.type.RequestTimeoutException
-import com.google.firebase.ai.type.ResponseModality
-import com.google.firebase.ai.type.ServerException
-import com.google.firebase.ai.type.ThinkingLevel
-import com.google.firebase.ai.type.content
-import com.google.firebase.ai.type.generationConfig
-import com.google.firebase.ai.type.thinkingConfig
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -49,26 +35,16 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 
 private const val TAG = "AiStudioViewModel"
-private const val PRIMARY_TIMEOUT_MS = 25_000L
-private const val FALLBACK_TIMEOUT_MS = 35_000L
-private const val IMAGE_TIMEOUT_MS = 60_000L
 private const val MAX_IMAGE_DIM_PX = 1280
-
-private val TRANSIENT_HTTP_REGEX = Regex("\\b(?:429|503|504)\\b")
-private val NON_TRANSIENT_HTTP_REGEX = Regex("\\b(?:400|401|403)\\b")
-private val TRANSIENT_PHRASES = listOf(
-  "unavailable", "overloaded", "high demand", "resource exhausted",
-  "resource_exhausted", "quota", "rate limit", "too many requests", "deadline exceeded",
-)
 
 data class AiStudioUiState(
   val activeConversationId: Long? = null,
@@ -82,11 +58,21 @@ data class AiStudioUiState(
   val pendingImagePath: String? = null,
   val pendingInputDraft: String = "",
   val searchQuery: String = "",
+  val brainStats: OfflineBrainStats? = null,
+  val offlineMode: Boolean = false,
+  val onlineAiEnabled: Boolean = false,
+  val onlineAiApiKey: String = "",
+  val onlineAiModel: String = "gemini-2.5-flash",
+  val liveDeviceSummary: String? = null,
 )
 
 class AiStudioViewModel(
   application: Application,
   private val repository: SecurityAndAiRepository,
+  private val offlineAiEngine: OfflineAiEngine,
+  private val appProjectBuilder: OfflineAppProjectBuilder,
+  private val onlineAiClient: OnlineAiClient,
+  private val preferencesRepository: UserPreferencesRepository,
 ) : AndroidViewModel(application) {
 
   private val aiImagesDir: File by lazy {
@@ -95,6 +81,22 @@ class AiStudioViewModel(
 
   private val _uiState = MutableStateFlow(AiStudioUiState())
   val uiState: StateFlow<AiStudioUiState> = _uiState.asStateFlow()
+
+  init {
+    refreshBrainStats()
+    viewModelScope.launch {
+      preferencesRepository.userSettings.collect { settings ->
+        _uiState.update {
+          it.copy(
+            offlineMode = settings.offlineMode,
+            onlineAiEnabled = settings.onlineAiEnabled,
+            onlineAiApiKey = settings.onlineAiApiKey,
+            onlineAiModel = settings.onlineAiModel,
+          )
+        }
+      }
+    }
+  }
 
   val conversations: StateFlow<List<AiConversationEntity>> = repository
     .observeConversations()
@@ -112,67 +114,6 @@ class AiStudioViewModel(
   val events: SharedFlow<String> = _events.asSharedFlow()
 
   private var generationJob: Job? = null
-
-  private fun isFirebaseConfigured(): Boolean =
-    runCatching { FirebaseApp.getApps(getApplication()).isNotEmpty() }.getOrDefault(false)
-
-  private fun createTextModel(modelName: String, level: ThinkingLevel, mode: AiStudioMode): GenerativeModel =
-    Firebase.ai.generativeModel(
-      modelName = modelName,
-      generationConfig = generationConfig {
-        maxOutputTokens = 8192
-        thinkingConfig = thinkingConfig {
-          thinkingLevel = level
-        }
-      },
-      systemInstruction = content { text(mode.systemInstruction) },
-    )
-
-  private fun createImageModel(aspectChoice: ImageAspectChoice): GenerativeModel {
-    val ratio = when (aspectChoice) {
-      ImageAspectChoice.SQUARE -> AspectRatio.SQUARE_1x1
-      ImageAspectChoice.LANDSCAPE -> AspectRatio.LANDSCAPE_16x9
-      ImageAspectChoice.PORTRAIT -> AspectRatio.PORTRAIT_9x16
-    }
-    return Firebase.ai.generativeModel(
-      // Latest Firebase AI Logic image generation model; omit ThinkingLevel.LOW for image models.
-      modelName = "gemini-nano-banana-2.1",
-      generationConfig = generationConfig {
-        responseModalities = listOf(ResponseModality.IMAGE)
-        imageConfig = ImageConfig.builder()
-          .setAspectRatio(ratio)
-          .setImageSize(ImageSize.SIZE_1K)
-          .build()
-      },
-    )
-  }
-
-  private fun isTransientAiFailure(e: Exception): Boolean {
-    if (e is RequestTimeoutException || e is QuotaExceededException) return true
-    if (e is ServerException) {
-      val msg = e.message.orEmpty().lowercase()
-      if ("app check" in msg || NON_TRANSIENT_HTTP_REGEX.containsMatchIn(msg)) return false
-      return TRANSIENT_HTTP_REGEX.containsMatchIn(msg) || TRANSIENT_PHRASES.any { it in msg }
-    }
-    return false
-  }
-
-  private suspend fun <T> runTextWithFallback(mode: AiStudioMode, block: suspend (GenerativeModel) -> T): T {
-    val primary = createTextModel("gemini-4-hydrogen", ThinkingLevel.LOW, mode)
-    try {
-      return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
-    } catch (e: TimeoutCancellationException) {
-      currentCoroutineContext().ensureActive()
-      Log.w(TAG, "Primary model timed out; falling back to gemini-3.5-flash-lite", e)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      if (!isTransientAiFailure(e)) throw e
-      Log.w(TAG, "Primary model transient error; falling back", e)
-    }
-    val fallback = createTextModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, mode)
-    return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
-  }
 
   fun selectMode(mode: AiStudioMode) {
     _uiState.update { it.copy(activeMode = mode, errorMessage = null) }
@@ -192,6 +133,51 @@ class AiStudioViewModel(
 
   fun updateSearchQuery(query: String) {
     _uiState.update { it.copy(searchQuery = query) }
+  }
+
+  fun setOfflineMode(offline: Boolean) {
+    _uiState.update { it.copy(offlineMode = offline) }
+  }
+
+  fun setLiveDeviceSummary(summary: String?) {
+    _uiState.update { it.copy(liveDeviceSummary = summary) }
+  }
+
+  fun updateOnlineAiConfig(enabled: Boolean, apiKey: String, model: String) {
+    viewModelScope.launch {
+      preferencesRepository.setOnlineAiConfig(enabled, apiKey, model)
+      _events.tryEmit(
+        if (enabled) "Online AI Boost ON ($model)"
+        else "Online AI turned OFF (100% Offline Neural Brain active)"
+      )
+    }
+  }
+
+  fun refreshBrainStats() {
+    viewModelScope.launch {
+      val stats = offlineAiEngine.getBrainStats()
+      _uiState.update { it.copy(brainStats = stats) }
+    }
+  }
+
+  fun trainModelOnText(title: String, rawText: String) {
+    if (rawText.trim().length < 12) {
+      _events.tryEmit("Enter at least 12 characters to train local memory.")
+      return
+    }
+    viewModelScope.launch {
+      val stats = offlineAiEngine.trainOnDocument(title, rawText)
+      _uiState.update { it.copy(brainStats = stats) }
+      _events.tryEmit("Trained local vectors (${stats.userTrainedChunks} custom chunk(s) active)")
+    }
+  }
+
+  fun clearCustomTraining() {
+    viewModelScope.launch {
+      val stats = offlineAiEngine.clearUserTraining()
+      _uiState.update { it.copy(brainStats = stats) }
+      _events.tryEmit("Custom AI training memory cleared")
+    }
   }
 
   fun attachContext(label: String, content: String) {
@@ -300,7 +286,25 @@ class AiStudioViewModel(
     val convId = _uiState.value.activeConversationId ?: return
     viewModelScope.launch {
       val md = repository.exportConversationAsMarkdown(convId)
-      onReady("Fast-Test Optimizer (AI) Private Chat", md)
+      onReady("DeviceGuard VM + AI Private Chat", md)
+    }
+  }
+
+  fun exportGeneratedBuildToUri(zipPath: String, destUri: Uri) {
+    viewModelScope.launch(Dispatchers.IO) {
+      runCatching {
+        val src = File(zipPath)
+        require(src.exists()) { "Generated project ZIP no longer exists." }
+        val out = getApplication<Application>().contentResolver.openOutputStream(destUri)
+          ?: error("Could not open destination URI.")
+        src.inputStream().use { input ->
+          out.use { output -> input.copyTo(output) }
+        }
+      }.onSuccess {
+        _events.tryEmit("Project ZIP saved successfully!")
+      }.onFailure { err ->
+        _events.tryEmit(err.localizedMessage ?: "Failed to save project ZIP.")
+      }
     }
   }
 
@@ -395,14 +399,8 @@ class AiStudioViewModel(
     imagePath: String?,
     skipInsertUser: Boolean = false,
   ) {
-    if (!isFirebaseConfigured()) {
-      _uiState.update {
-        it.copy(
-          errorMessage = "Cloud AI isn't configured in this APK build (missing google-services.json). All local optimizer, scanner, app manager, and ZIP backup tools work offline.",
-        )
-      }
-      return
-    }
+    val stateSnapshot = _uiState.value
+
     generationJob = viewModelScope.launch {
       _uiState.update { it.copy(isGenerating = true, streamingText = "", errorMessage = null) }
       try {
@@ -412,12 +410,9 @@ class AiStudioViewModel(
         )
         _uiState.update { it.copy(activeConversationId = convId) }
 
-        val priorHistory = repository.getMessages(convId)
+        val priorMsgs = repository.getMessages(convId)
           .filter { it.imagePath == null || it.role == "user" }
           .takeLast(14)
-          .map { msg ->
-            content(if (msg.role == "user") "user" else "model") { text(msg.content) }
-          }
 
         if (!skipInsertUser) {
           repository.addMessage(
@@ -429,43 +424,78 @@ class AiStudioViewModel(
           )
         }
 
-        val attachedBitmap = imagePath?.let { path ->
-          withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) }
-        }
+        val historyPairs = priorMsgs.map { it.role to it.content }
+        val settings = preferencesRepository.userSettings.first()
+        val canUseOnline = settings.onlineAiEnabled && !settings.offlineMode && settings.onlineAiApiKey.isNotBlank()
 
-        val replyText = runTextWithFallback(mode) { model ->
-          val chat = model.startChat(history = priorHistory)
-          val buffer = StringBuilder()
-          val requestContent: Content = content("user") {
-            if (attachedBitmap != null) image(attachedBitmap)
-            text(fullPrompt)
-          }
-          chat.sendMessageStream(requestContent).collect { chunk ->
-            val delta = chunk.text
-            if (!delta.isNullOrEmpty()) {
-              buffer.append(delta)
-              _uiState.update { it.copy(streamingText = buffer.toString()) }
+        var modelContent = ""
+        var buildTag: String? = null
+
+        if (canUseOnline) {
+          _uiState.update { it.copy(streamingText = "Contacting optional Online AI (${settings.onlineAiModel})…") }
+          val onlineRes = onlineAiClient.generateContent(
+            apiKey = settings.onlineAiApiKey,
+            model = settings.onlineAiModel,
+            systemInstruction = mode.systemInstruction,
+            prompt = buildString {
+              if (!stateSnapshot.liveDeviceSummary.isNullOrBlank()) {
+                appendLine("[Host Telemetry: ${stateSnapshot.liveDeviceSummary}]")
+              }
+              append(fullPrompt)
+            },
+            historyPairs = historyPairs,
+            isAppBuilderMode = mode == AiStudioMode.APP_BUILDER,
+          )
+          if (onlineRes.isSuccess) {
+            val res = onlineRes.getOrThrow()
+            if (mode == AiStudioMode.APP_BUILDER) {
+              val project = withContext(Dispatchers.IO) {
+                appProjectBuilder.packageOnlineResponseIntoZip(displayUserText, res.text)
+              }
+              modelContent = "[Online AI (${res.modelUsed}) • ${res.latencyMs}ms]\n\n${project.summaryMarkdown}"
+              buildTag = "BUILD_ZIP::${project.zipFile.absolutePath}::${project.appName}::${project.filePaths.size}"
+            } else {
+              modelContent = "[Online AI (${res.modelUsed}) • ${res.latencyMs}ms]\n\n${res.text}"
             }
+          } else {
+            val errMsg = onlineRes.exceptionOrNull()?.localizedMessage ?: "Network unavailable"
+            _events.tryEmit("Online AI failed ($errMsg) — falling back to Offline Neural Brain")
           }
-          buffer.toString()
         }
 
-        if (replyText.isNotBlank()) {
+        if (modelContent.isBlank()) {
+          val response = offlineAiEngine.generateResponse(
+            modeId = mode.id,
+            prompt = fullPrompt,
+            historyPairs = historyPairs,
+            liveDeviceSummary = stateSnapshot.liveDeviceSummary,
+          ) { partial ->
+            _uiState.update { it.copy(streamingText = partial) }
+          }
+          modelContent = response.text
+          response.generatedProject?.let { project ->
+            buildTag = "BUILD_ZIP::${project.zipFile.absolutePath}::${project.appName}::${project.filePaths.size}"
+          }
+        }
+
+        val updatedStats = offlineAiEngine.getBrainStats()
+        _uiState.update { it.copy(brainStats = updatedStats) }
+
+        if (modelContent.isNotBlank()) {
           repository.addMessage(
             conversationId = convId,
             role = "model",
-            content = replyText,
+            content = modelContent,
+            attachmentSummary = buildTag,
           )
         } else {
           _uiState.update { it.copy(errorMessage = "AI returned an empty response. Please try again.") }
         }
-      } catch (e: TimeoutCancellationException) {
-        _uiState.update { it.copy(errorMessage = "Response timed out. Please retry with a shorter prompt.") }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
         Log.e(TAG, "AI text generation failed", e)
-        _uiState.update { it.copy(errorMessage = e.localizedMessage ?: "Generation failed. Check connection and try again.") }
+        _uiState.update { it.copy(errorMessage = e.localizedMessage ?: "AI generation failed. Please try again.") }
       } finally {
         _uiState.update { it.copy(isGenerating = false, streamingText = "") }
       }
@@ -479,19 +509,11 @@ class AiStudioViewModel(
     aspectChoice: ImageAspectChoice,
     skipInsertUser: Boolean = false,
   ) {
-    if (!isFirebaseConfigured()) {
-      _uiState.update {
-        it.copy(
-          errorMessage = "AI image generation isn't configured in this APK build (missing google-services.json). All local optimizer, scanner, app manager, and ZIP backup tools work offline.",
-        )
-      }
-      return
-    }
     generationJob = viewModelScope.launch {
       _uiState.update { it.copy(isGeneratingImage = true, errorMessage = null) }
       try {
         val convId = existingConvId ?: repository.createConversation(
-          title = "Image: ${promptText.take(30)}",
+          title = "Art: ${promptText.take(32)}",
           mode = AiStudioMode.IMAGE_STUDIO.id,
         )
         _uiState.update { it.copy(activeConversationId = convId) }
@@ -505,62 +527,34 @@ class AiStudioViewModel(
           )
         }
 
-        val inputBitmap = inputImagePath?.let { path ->
-          withContext(Dispatchers.IO) { BitmapFactory.decodeFile(path) }
+        val (w, h) = when (aspectChoice) {
+          ImageAspectChoice.SQUARE -> 768 to 768
+          ImageAspectChoice.LANDSCAPE -> 960 to 540
+          ImageAspectChoice.PORTRAIT -> 540 to 960
+        }
+        val generatedBitmap = withContext(Dispatchers.Default) {
+          OfflineArtSynth.synthesizeImage(promptText, w, h)
         }
 
-        val generatedBitmap = withTimeout(IMAGE_TIMEOUT_MS) {
-          val model = createImageModel(aspectChoice)
-          val response = if (inputBitmap != null) {
-            model.generateContent(
-              content {
-                image(inputBitmap)
-                text(promptText)
-              }
-            )
-          } else {
-            model.generateContent(promptText)
+        val savedPath = withContext(Dispatchers.IO) {
+          val outFile = File(aiImagesDir, "gen_${System.currentTimeMillis()}.png")
+          FileOutputStream(outFile).use { fos ->
+            generatedBitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
           }
-          response.candidates.firstOrNull()
-            ?.content?.parts?.filterIsInstance<ImagePart>()
-            ?.firstOrNull()
-            ?.image
+          outFile.absolutePath
         }
-
-        if (generatedBitmap != null) {
-          val savedPath = withContext(Dispatchers.IO) {
-            val outFile = File(aiImagesDir, "gen_${System.currentTimeMillis()}.png")
-            FileOutputStream(outFile).use { fos ->
-              generatedBitmap.compress(Bitmap.CompressFormat.PNG, 100, fos)
-            }
-            outFile.absolutePath
-          }
-          repository.addMessage(
-            conversationId = convId,
-            role = "model",
-            content = "Generated image (${aspectChoice.label}) for: $promptText",
-            imagePath = savedPath,
-          )
-        } else {
-          _uiState.update { it.copy(errorMessage = "No image was returned by the model.") }
-        }
-      } catch (e: TimeoutCancellationException) {
-        _uiState.update { it.copy(errorMessage = "Image generation timed out after 60 seconds.") }
-      } catch (e: QuotaExceededException) {
-        _uiState.update {
-          it.copy(
-            errorMessage = "Image generation quota exceeded. Note: gemini-nano-banana-2.1 requires the Firebase Blaze pay-as-you-go plan."
-          )
-        }
+        repository.addMessage(
+          conversationId = convId,
+          role = "model",
+          content = "Synthesized offline art (${aspectChoice.label}) for: $promptText",
+          imagePath = savedPath,
+        )
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        Log.e(TAG, "Image generation failed", e)
+        Log.e(TAG, "Offline image synthesis failed", e)
         _uiState.update {
-          it.copy(
-            errorMessage = e.localizedMessage
-              ?: "Image generation failed. Verify Firebase Blaze plan & App Check are active."
-          )
+          it.copy(errorMessage = e.localizedMessage ?: "Offline image synthesis failed.")
         }
       } finally {
         _uiState.update { it.copy(isGeneratingImage = false) }
@@ -575,10 +569,10 @@ class AiStudioViewModel(
         require(src.exists()) { "Image file no longer exists." }
         val resolver = getApplication<Application>().contentResolver
         val values = ContentValues().apply {
-          put(MediaStore.Images.Media.DISPLAY_NAME, "FastTestOptimizer_${System.currentTimeMillis()}.png")
+          put(MediaStore.Images.Media.DISPLAY_NAME, "DeviceGuardVMAI_${System.currentTimeMillis()}.png")
           put(MediaStore.Images.Media.MIME_TYPE, "image/png")
           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/FastTestOptimizer")
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/DeviceGuardVMAI")
             put(MediaStore.Images.Media.IS_PENDING, 1)
           }
         }
@@ -593,7 +587,7 @@ class AiStudioViewModel(
           resolver.update(uri, values, null, null)
         }
       }.onSuccess {
-        _events.tryEmit("Image saved to Pictures/FastTestOptimizer")
+        _events.tryEmit("Image saved to Pictures/DeviceGuardVMAI")
       }.onFailure { err ->
         _events.tryEmit(err.localizedMessage ?: "Could not save image to gallery.")
       }
@@ -619,9 +613,20 @@ class AiStudioViewModel(
   class Factory(
     private val application: Application,
     private val repository: SecurityAndAiRepository,
+    private val offlineAiEngine: OfflineAiEngine,
+    private val appProjectBuilder: OfflineAppProjectBuilder,
+    private val onlineAiClient: OnlineAiClient,
+    private val preferencesRepository: UserPreferencesRepository,
   ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T =
-      AiStudioViewModel(application, repository) as T
+      AiStudioViewModel(
+        application,
+        repository,
+        offlineAiEngine,
+        appProjectBuilder,
+        onlineAiClient,
+        preferencesRepository,
+      ) as T
   }
 }

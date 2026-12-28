@@ -1106,7 +1106,7 @@ class IntegrityScannerEngine(private val context: Context) {
     val grantedToSelf = context.checkSelfPermission("android.permission.FAKE_PACKAGE_SIGNATURE") ==
       PackageManager.PERMISSION_GRANTED
 
-    val evidence = "FAKE_PACKAGE_SIGNATURE declared by ROM=$declared\nGranted to Fast-Test Optimizer (AI)=$grantedToSelf"
+    val evidence = "FAKE_PACKAGE_SIGNATURE declared by ROM=$declared\nGranted to DeviceGuard VM + AI=$grantedToSelf"
     return when {
       grantedToSelf -> IntegrityCheckResult(
         id = "sig_spoof_perm",

@@ -48,10 +48,11 @@ data class ZipProjectAnalysis(
   val issues: List<ZipAuditIssue>,
   val workflowYaml: String,
   val readmeText: String,
+  val termuxBuildScript: String,
   val readyForBuild: Boolean,
 ) {
   fun toSummaryText(): String = buildString {
-    appendLine("Fast-Test Optimizer (AI) ZIP → APK Analysis Report")
+    appendLine("DeviceGuard VM + AI ZIP → APK Analysis Report")
     appendLine("ZIP File: $fileName ($sizeBytes bytes)")
     appendLine("SHA-256: $sha256")
     appendLine("Detected Type: ${projectType.displayName}")
@@ -282,6 +283,7 @@ class ZipProjectAnalyzer(private val context: Context) {
 
     val workflowYaml = buildWorkflowYaml(projectType, hasGradlew)
     val readmeText = buildReadmeText(fileName, projectType, applicationId, firebasePackages, issues)
+    val termuxBuildScript = buildTermuxScript(fileName, projectType, hasGradlew)
     val ready = issues.none { it.severity == "BLOCKER" }
 
     ZipProjectAnalysis(
@@ -302,8 +304,15 @@ class ZipProjectAnalyzer(private val context: Context) {
       issues = issues,
       workflowYaml = workflowYaml,
       readmeText = readmeText,
+      termuxBuildScript = termuxBuildScript,
       readyForBuild = ready,
     )
+  }
+
+  suspend fun copyFileToUri(source: File, destinationUri: Uri) = withContext(Dispatchers.IO) {
+    context.contentResolver.openOutputStream(destinationUri)?.use { out ->
+      source.inputStream().use { input -> input.copyTo(out) }
+    } ?: throw IllegalStateException("Could not open destination file for saving APK.")
   }
 
   suspend fun writeBuildKitZip(
@@ -313,6 +322,7 @@ class ZipProjectAnalyzer(private val context: Context) {
     context.contentResolver.openOutputStream(destinationUri)?.use { out ->
       ZipOutputStream(out).use { zos ->
         writeZipTextEntry(zos, ".github/workflows/build-apk.yml", analysis.workflowYaml)
+        writeZipTextEntry(zos, "build-apk-local.sh", analysis.termuxBuildScript)
         writeZipTextEntry(zos, "README-BUILD.txt", analysis.readmeText)
         writeZipTextEntry(zos, "project-audit.txt", analysis.toSummaryText())
       }
@@ -331,12 +341,65 @@ class ZipProjectAnalyzer(private val context: Context) {
       FileOutputStream(outFile).use { fos ->
         ZipOutputStream(fos).use { zos ->
           writeZipTextEntry(zos, ".github/workflows/build-apk.yml", analysis.workflowYaml)
+          writeZipTextEntry(zos, "build-apk-local.sh", analysis.termuxBuildScript)
           writeZipTextEntry(zos, "README-BUILD.txt", analysis.readmeText)
           writeZipTextEntry(zos, "project-audit.txt", analysis.toSummaryText())
         }
       }
       outFile
     }
+
+  private fun buildTermuxScript(
+    fileName: String,
+    type: DetectedProjectType,
+    hasGradlew: Boolean,
+  ): String {
+    val safeZip = fileName.ifBlank { "project.zip" }
+    return when (type) {
+      DetectedProjectType.FLUTTER -> """
+        #!/usr/bin/env bash
+        set -e
+        # Run inside Termux PRoot Ubuntu/Debian VM or Linux workstation
+        unzip -o "$safeZip" -d ./src_build
+        cd ./src_build
+        if [ ! -f pubspec.yaml ]; then cd "$(find . -maxdepth 2 -name pubspec.yaml -printf '%h\n' | head -n1)"; fi
+        flutter pub get
+        flutter build apk --debug
+        cp build/app/outputs/flutter-apk/app-debug.apk ~/storage/downloads/app-debug.apk 2>/dev/null || true
+        echo "APK built at build/app/outputs/flutter-apk/app-debug.apk"
+      """.trimIndent()
+
+      DetectedProjectType.REACT_NATIVE -> """
+        #!/usr/bin/env bash
+        set -e
+        # Run inside Termux PRoot Ubuntu/Debian VM with Node.js, OpenJDK 17 & Android SDK
+        unzip -o "$safeZip" -d ./src_build
+        cd ./src_build
+        if [ ! -f package.json ]; then cd "$(find . -maxdepth 2 -name package.json -printf '%h\n' | head -n1)"; fi
+        npm install
+        cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+        echo "APK built inside android/app/build/outputs/apk/debug/"
+      """.trimIndent()
+
+      else -> {
+        val gradleCmd = if (hasGradlew) "chmod +x gradlew && ./gradlew assembleDebug --no-daemon" else "gradle assembleDebug --no-daemon"
+        """
+          #!/usr/bin/env bash
+          set -e
+          # Termux / Linux PRoot VM On-Phone APK Compiler Script
+          # Prereqs in Termux/PRoot: pkg install -y openjdk-17 unzip wget gradle
+          mkdir -p ./src_build && unzip -o "$safeZip" -d ./src_build
+          cd ./src_build
+          if [ ! -d app ]; then cd "$(find . -maxdepth 2 -name settings.gradle* -printf '%h\n' | head -n1)"; fi
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          $gradleCmd
+          find . -path "*/outputs/apk/*.apk" -exec ls -lh {} \;
+        """.trimIndent()
+      }
+    }
+  }
 
   private fun buildWorkflowYaml(type: DetectedProjectType, hasGradlew: Boolean): String =
     when (type) {
@@ -430,7 +493,7 @@ class ZipProjectAnalyzer(private val context: Context) {
     firebasePkgs: List<String>,
     issues: List<ZipAuditIssue>,
   ): String = buildString {
-    appendLine("Fast-Test Optimizer (AI) APK Build Kit")
+    appendLine("DeviceGuard VM + AI APK Build Kit")
     appendLine("=========================")
     appendLine("Source ZIP: $fileName")
     appendLine("Detected Project Type: ${type.displayName}")

@@ -56,6 +56,17 @@
         <package android:name="org.microg.gms.droidguard" />
         <package android:name="org.microg.nlp" />
         <package android:name="app.revanced.manager.flutter" />
+
+        <!-- Virtual Machine, Container & Linux Sandbox helpers -->
+        <package android:name="net.typeblog.shelter" />
+        <package android:name="org.calyxos.bellis" />
+        <package android:name="com.virtualmaster.android" />
+        <package android:name="com.vmos.pro" />
+        <package android:name="io.twoyi" />
+        <package android:name="com.termux" />
+        <package android:name="tech.ula" />
+        <package android:name="com.winlator" />
+        <package android:name="com.limbo.emu.main" />
     </queries>
 
     <application

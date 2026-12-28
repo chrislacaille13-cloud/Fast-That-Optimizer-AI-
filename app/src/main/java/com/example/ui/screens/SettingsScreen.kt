@@ -21,23 +21,23 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CleaningServices
-import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.ColorLens
-import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -47,7 +47,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,30 +55,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.BackgroundStyle
+import com.example.data.CardBorderStyle
+import com.example.data.CornerRadiusStyle
+import com.example.data.FontScalePreset
 import com.example.data.ScanDepth
 import com.example.data.ThemeMode
 import com.example.data.UserSettings
 import com.example.ui.components.ButtonLabel
-import com.example.ui.components.CustomColorPicker
-import com.example.ui.components.GuardButton
 import com.example.ui.components.GuardIconButton
 import com.example.ui.components.GuardOutlinedButton
 import com.example.ui.components.GuardTextButton
 import com.example.ui.components.SectionHeader
-import com.example.ui.components.colorToHex
-import com.example.ui.theme.AccentPresetSwatches
+import com.example.ui.components.ThemeStudioSection
+import com.example.ui.theme.FullThemePreset
 import com.example.ui.theme.LocalIntegrityColors
-import com.example.ui.theme.contrastOnColor
+import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
+private enum class SettingsCategory(val label: String) {
+  ALL("All"),
+  THEME("Theme"),
+  NETWORK("Network & Backup"),
+  SCANNER("Scanner"),
+  HELP("Guides & About"),
+}
+
 @Composable
 fun SettingsScreen(
   settings: UserSettings,
@@ -87,6 +93,20 @@ fun SettingsScreen(
   onBack: () -> Unit,
   onSetThemeMode: (ThemeMode) -> Unit,
   onSetCustomAccent: (Long?) -> Unit,
+  onSetCustomSecondary: (Long?) -> Unit = {},
+  onSetCustomBackground: (Long?) -> Unit = {},
+  onSetCustomSurface: (Long?) -> Unit = {},
+  onSetCustomGradientEnd: (Long?) -> Unit = {},
+  onSetBackgroundStyle: (BackgroundStyle) -> Unit = {},
+  onSetCornerRadiusStyle: (CornerRadiusStyle) -> Unit = {},
+  onSetCardBorderStyle: (CardBorderStyle) -> Unit = {},
+  onSetSurfaceOpacity: (Float) -> Unit = {},
+  onSetFontScalePreset: (FontScalePreset) -> Unit = {},
+  onSetUseMonospaceHeaders: (Boolean) -> Unit = {},
+  onApplyThemePreset: (FullThemePreset) -> Unit = {},
+  onResetAllTheme: () -> Unit = {},
+  onSetOfflineMode: (Boolean) -> Unit = {},
+  onOpenWifiSettings: () -> Unit = {},
   onSetAutoScan: (Boolean) -> Unit,
   onSetScanDepth: (ScanDepth) -> Unit,
   onSetRescanPrompt: (Boolean) -> Unit,
@@ -97,14 +117,21 @@ fun SettingsScreen(
   onResetChecklists: () -> Unit,
   onClearHistory: () -> Unit,
   onOpenBackup: () -> Unit = {},
+  onReplayOnboarding: () -> Unit = {},
+  initialCategoryName: String? = null,
   modifier: Modifier = Modifier,
 ) {
   BackHandler(onBack = onBack)
 
   val palette = LocalIntegrityColors.current
-  val activeAccent = settings.customAccentArgb?.let { Color(it.toInt()) } ?: MaterialTheme.colorScheme.primary
-  var showCustomPicker by remember { mutableStateOf(true) }
+  var selectedCategory by remember(initialCategoryName) {
+    mutableStateOf(
+      SettingsCategory.entries.firstOrNull { it.name.equals(initialCategoryName, ignoreCase = true) }
+        ?: SettingsCategory.ALL,
+    )
+  }
   var showClearHistoryDialog by remember { mutableStateOf(false) }
+  var showModeGuide by remember { mutableStateOf(true) }
 
   Box(
     contentAlignment = Alignment.TopCenter,
@@ -149,7 +176,109 @@ fun SettingsScreen(
         }
       }
 
-      // Account & Cloud / Local Backup Entry Card
+      // Settings Category Tabs (All, Theme, Network & Backup, Scanner, Guides & About)
+      item {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          SettingsCategory.entries.forEach { category ->
+            val selected = selectedCategory == category
+            FilterChip(
+              selected = selected,
+              onClick = { selectedCategory = category },
+              leadingIcon = if (category == SettingsCategory.THEME) {
+                {
+                  Icon(
+                    imageVector = Icons.Filled.Palette,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
+              } else null,
+              label = { Text(category.label, maxLines = 1, softWrap = false) },
+              colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                selectedLeadingIconColor = MaterialTheme.colorScheme.primary,
+              ),
+              modifier = Modifier.testTag("settings_category_${category.name.lowercase(Locale.US)}"),
+            )
+          }
+        }
+      }
+
+      // Offline Mode Card (cuts all outbound network calls inside this app)
+      if (selectedCategory == SettingsCategory.ALL || selectedCategory == SettingsCategory.NETWORK) {
+      item {
+        Surface(
+          color = if (settings.offlineMode) palette.warnContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surfaceContainer,
+          shape = MaterialTheme.shapes.large,
+          border = BorderStroke(1.dp, if (settings.offlineMode) palette.warn else palette.cardBorder),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onSetOfflineMode(!settings.offlineMode) },
+            ) {
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                  .size(40.dp)
+                  .clip(CircleShape)
+                  .background(if (settings.offlineMode) palette.warnContainer else palette.passContainer),
+              ) {
+                Icon(
+                  imageVector = if (settings.offlineMode) Icons.Filled.WifiOff else Icons.Filled.Wifi,
+                  contentDescription = if (settings.offlineMode) "Offline Mode enabled" else "Online",
+                  tint = if (settings.offlineMode) palette.warn else palette.pass,
+                  modifier = Modifier.size(20.dp),
+                )
+              }
+              Spacer(modifier = Modifier.width(12.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Offline Mode (Cut App Network)",
+                  style = MaterialTheme.typography.titleSmall,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = if (settings.offlineMode) "ON — ping tests and external links are blocked inside this app" else "OFF — app can run ping tests and open links you tap",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Spacer(modifier = Modifier.width(8.dp))
+              Switch(
+                checked = settings.offlineMode,
+                onCheckedChange = onSetOfflineMode,
+                modifier = Modifier.testTag("toggle_offline_mode"),
+              )
+            }
+            Text(
+              text = "Android blocks non-root apps from flipping your phone's Wi-Fi radio directly. This switch cuts all outbound network access inside DeviceGuard VM + AI. Use the button below to also disconnect system Wi-Fi.",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            GuardOutlinedButton(
+              onClick = onOpenWifiSettings,
+              modifier = Modifier.fillMaxWidth().testTag("open_wifi_settings_button"),
+            ) {
+              Icon(Icons.Filled.WifiOff, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              ButtonLabel("Open Android Wi-Fi Settings")
+            }
+          }
+        }
+      }
+
+      // Local Backup Entry Card
       item {
         Surface(
           color = MaterialTheme.colorScheme.surfaceContainer,
@@ -174,7 +303,7 @@ fun SettingsScreen(
                 .background(MaterialTheme.colorScheme.primaryContainer),
             ) {
               Icon(
-                imageVector = Icons.Filled.CloudUpload,
+                imageVector = Icons.Filled.FolderZip,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp),
@@ -183,13 +312,13 @@ fun SettingsScreen(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = "Google Account & Backup",
+                text = "Backup & Cloud Sync",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
               )
               Text(
-                text = "Save app to Google, back up phone folders, or export to Drive / OneDrive",
+                text = "Local ZIP archives + optional GitHub Gist/Repo, WebDAV, Supabase & Custom HTTPS sync",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
@@ -200,251 +329,39 @@ fun SettingsScreen(
           }
         }
       }
+      } // end NETWORK category
 
-      // Live Theme Preview Card
-      item {
-        Surface(
-          color = MaterialTheme.colorScheme.surfaceContainer,
-          shape = MaterialTheme.shapes.extraLarge,
-          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                  contentAlignment = Alignment.Center,
-                  modifier = Modifier
-                    .size(38.dp)
-                    .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(10.dp)),
-                ) {
-                  Icon(
-                    imageVector = Icons.Filled.Palette,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                  )
-                }
-                Spacer(modifier = Modifier.width(10.dp))
-                Column {
-                  Text(
-                    text = "LIVE THEME PREVIEW",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                  )
-                  Text(
-                    text = "${settings.themeMode.label} • ${colorToHex(activeAccent)}",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                  )
-                }
-              }
-              if (settings.customAccentArgb != null) {
-                GuardTextButton(
-                  onClick = { onSetCustomAccent(null) },
-                  modifier = Modifier.testTag("reset_theme_color_button"),
-                ) {
-                  Icon(
-                    imageVector = Icons.Filled.Refresh,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                  )
-                  Spacer(modifier = Modifier.width(4.dp))
-                  ButtonLabel("Default")
-                }
-              }
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              modifier = Modifier.fillMaxWidth(),
-            ) {
-              GuardButton(
-                onClick = {},
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                modifier = Modifier.weight(1f),
-              ) {
-                ButtonLabel("Primary")
-              }
-              GuardOutlinedButton(
-                onClick = {},
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                modifier = Modifier.weight(1f),
-              ) {
-                ButtonLabel("Outline", color = MaterialTheme.colorScheme.primary)
-              }
-            }
-          }
-        }
-      }
-
-      // Theme Mode & Color Section
+      // Dedicated Theme Category & Full Theme Studio
+      if (selectedCategory == SettingsCategory.ALL || selectedCategory == SettingsCategory.THEME) {
       item {
         SectionHeader(
-          eyebrow = "Personalization",
-          title = stringResource(R.string.settings_appearance),
+          eyebrow = "Theme Category",
+          title = "Theme",
         )
       }
-
       item {
-        Surface(
-          color = MaterialTheme.colorScheme.surfaceContainer,
-          shape = MaterialTheme.shapes.large,
-          border = BorderStroke(1.dp, palette.cardBorder),
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Column(modifier = Modifier.padding(16.dp)) {
-            Text(
-              text = stringResource(R.string.settings_theme_mode),
-              style = MaterialTheme.typography.titleMedium,
-              color = MaterialTheme.colorScheme.onBackground,
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              modifier = Modifier.fillMaxWidth(),
-            ) {
-              ThemeMode.entries.forEach { mode ->
-                val selected = settings.themeMode == mode
-                val icon = when (mode) {
-                  ThemeMode.SYSTEM -> Icons.Filled.SettingsBrightness
-                  ThemeMode.DARK -> Icons.Filled.DarkMode
-                  ThemeMode.LIGHT -> Icons.Filled.LightMode
-                }
-                FilterChip(
-                  selected = selected,
-                  onClick = { onSetThemeMode(mode) },
-                  leadingIcon = {
-                    Icon(
-                      imageVector = icon,
-                      contentDescription = null,
-                      modifier = Modifier.size(16.dp),
-                    )
-                  },
-                  label = { Text(mode.label, style = MaterialTheme.typography.labelMedium) },
-                  colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    selectedLeadingIconColor = MaterialTheme.colorScheme.primary,
-                  ),
-                  modifier = Modifier
-                    .weight(1f)
-                    .testTag("theme_mode_${mode.name.lowercase()}"),
-                )
-              }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-            HorizontalDivider(color = palette.cardBorder)
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Text(
-              text = "Preset Accent Colors",
-              style = MaterialTheme.typography.titleMedium,
-              color = MaterialTheme.colorScheme.onBackground,
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            FlowRow(
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-              verticalArrangement = Arrangement.spacedBy(10.dp),
-              modifier = Modifier.fillMaxWidth(),
-            ) {
-              AccentPresetSwatches.forEach { (name, color) ->
-                val isSelected = activeAccent.toArgb() == color.toArgb() ||
-                  (settings.customAccentArgb == null && name == "Emerald")
-                Box(
-                  contentAlignment = Alignment.Center,
-                  modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(color)
-                    .border(
-                      width = if (isSelected) 3.dp else 1.dp,
-                      color = if (isSelected) MaterialTheme.colorScheme.onBackground else Color.White.copy(alpha = 0.25f),
-                      shape = CircleShape,
-                    )
-                    .clickable {
-                      if (name == "Emerald" && settings.customAccentArgb == null) {
-                        onSetCustomAccent(color.toArgb().toLong() and 0xFFFFFFFFL)
-                      } else {
-                        onSetCustomAccent(color.toArgb().toLong() and 0xFFFFFFFFL)
-                      }
-                    }
-                    .testTag("preset_color_${name.lowercase().replace(' ', '_')}"),
-                ) {
-                  if (isSelected) {
-                    Icon(
-                      imageVector = Icons.Filled.Check,
-                      contentDescription = "$name selected",
-                      tint = contrastOnColor(color),
-                      modifier = Modifier.size(20.dp),
-                    )
-                  }
-                }
-              }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-            HorizontalDivider(color = palette.cardBorder)
-            Spacer(modifier = Modifier.height(12.dp))
-
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.SpaceBetween,
-              modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .clickable { showCustomPicker = !showCustomPicker }
-                .padding(vertical = 6.dp),
-            ) {
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                  imageVector = Icons.Filled.ColorLens,
-                  contentDescription = null,
-                  tint = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.size(20.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Column {
-                  Text(
-                    text = stringResource(R.string.settings_custom_color),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onBackground,
-                  )
-                  Text(
-                    text = "Drag the spectrum or type any #HEX color",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                  )
-                }
-              }
-              Text(
-                text = if (showCustomPicker) "Hide" else "Open",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-              )
-            }
-
-            AnimatedVisibility(visible = showCustomPicker) {
-              CustomColorPicker(
-                currentColor = activeAccent,
-                onColorSelected = { color ->
-                  onSetCustomAccent(color.toArgb().toLong() and 0xFFFFFFFFL)
-                },
-                modifier = Modifier.padding(top = 12.dp),
-              )
-            }
-          }
-        }
+        ThemeStudioSection(
+          settings = settings,
+          onSetThemeMode = onSetThemeMode,
+          onSetCustomAccent = onSetCustomAccent,
+          onSetCustomSecondary = onSetCustomSecondary,
+          onSetCustomBackground = onSetCustomBackground,
+          onSetCustomSurface = onSetCustomSurface,
+          onSetCustomGradientEnd = onSetCustomGradientEnd,
+          onSetBackgroundStyle = onSetBackgroundStyle,
+          onSetCornerRadiusStyle = onSetCornerRadiusStyle,
+          onSetCardBorderStyle = onSetCardBorderStyle,
+          onSetSurfaceOpacity = onSetSurfaceOpacity,
+          onSetFontScalePreset = onSetFontScalePreset,
+          onSetUseMonospaceHeaders = onSetUseMonospaceHeaders,
+          onApplyPreset = onApplyThemePreset,
+          onResetAllTheme = onResetAllTheme,
+        )
       }
+      } // end THEME category
 
       // Scanner Preferences
+      if (selectedCategory == SettingsCategory.ALL || selectedCategory == SettingsCategory.SCANNER) {
       item {
         SectionHeader(
           eyebrow = "Diagnostics Behavior",
@@ -610,6 +527,105 @@ fun SettingsScreen(
           }
         }
       }
+      } // end SCANNER category
+
+      // Switches & Modes Guide
+      if (selectedCategory == SettingsCategory.ALL || selectedCategory == SettingsCategory.HELP) {
+      item {
+        SectionHeader(
+          eyebrow = "Plain-English Help",
+          title = "Switches & Modes Guide",
+        )
+      }
+      item {
+        Surface(
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          shape = MaterialTheme.shapes.large,
+          border = BorderStroke(1.dp, palette.cardBorder),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { showModeGuide = !showModeGuide }
+                .padding(vertical = 4.dp),
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "What every switch & mode actually does",
+                  style = MaterialTheme.typography.titleMedium,
+                  color = MaterialTheme.colorScheme.onBackground,
+                )
+                Text(
+                  text = "Battery, privacy, display & speed trade-offs explained",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Icon(
+                imageVector = if (showModeGuide) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = if (showModeGuide) "Collapse guide" else "Expand guide",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+
+            AnimatedVisibility(visible = showModeGuide) {
+              Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(top = 12.dp),
+              ) {
+                ModeGuideRow(
+                  title = "Offline Mode",
+                  body = "Blocks all outbound network calls made by this app (gaming ping tests, external browser links, and optional Online AI boost). All scanners, device care, local AI neural RAG, app builder, VMs, and ZIP backups still work 100%.",
+                )
+                ModeGuideRow(
+                  title = "Eco Max Mode",
+                  body = "Locks the display refresh cap to 60Hz, suppresses ambient glows and heavy animations, turns off Sustained Performance boost, and trims memory caches for maximum battery endurance.",
+                )
+                ModeGuideRow(
+                  title = "Balanced Mode",
+                  body = "Adaptive display refresh rate, standard Material 3 animations, and balanced CPU/GPU power behavior for everyday use.",
+                )
+                ModeGuideRow(
+                  title = "Turbo UI Mode",
+                  body = "Disables multi-layer Canvas glows and transition overhead while preserving high-Hz scrolling smoothness so navigation feels crisp and responsive.",
+                )
+                ModeGuideRow(
+                  title = "Esports Pro Mode",
+                  body = "Unlocks the display's maximum supported refresh rate (90–144Hz), activates Android Sustained Performance Mode (API 24+), prevents screen sleep, and pairs with Thermal Guard.",
+                )
+                ModeGuideRow(
+                  title = "Android Sustained Performance Mode & Thermal Guard",
+                  body = "Sustained Performance uses Android's hardware window hint to keep CPU/GPU clocks steady over long sessions. Auto Thermal Guard steps peak Hz down if battery temperature hits 41°C+ or Android reports moderate/severe thermal status.",
+                )
+                ModeGuideRow(
+                  title = "Refresh Rate Target, Lean GPU & Coil Heap Trim",
+                  body = "Refresh Rate Target lets you lock 60Hz, 90Hz, 120Hz, 144Hz, or Auto Max from your phone's supported display modes. Coil Heap Trim flushes decoded bitmap caches and compacts Dalvik memory whenever you run an optimizer profile.",
+                )
+                ModeGuideRow(
+                  title = "Auto-Scan on Launch & Auto Re-Scan Prompt",
+                  body = "Auto-Scan runs a fresh device check as soon as you open the app (turn off for instant startup). Auto Re-Scan Prompt reminds you to re-check after returning from Android Settings or uninstalling an app.",
+                )
+                ModeGuideRow(
+                  title = "Scan Depth (Standard vs Deep)",
+                  body = "Standard runs 14 quick root, bootloader, and keystore checks. Deep adds 10 extra checks (encryption, VPN, biometrics, thermal status, and microG health) — takes a fraction of a second longer.",
+                )
+                ModeGuideRow(
+                  title = "Include Device Specs & Retention Limit",
+                  body = "Include Device Specs adds model, Android version, and security patch to shared/exported reports (turn off for extra privacy). Retention Limit automatically trims older local scan logs so storage stays tiny (All keeps everything).",
+                )
+                ModeGuideRow(
+                  title = "Theme Mode & Custom Accent Color",
+                  body = "System follows your phone's dark/light setting. Dark saves battery on OLED screens. Light maximizes outdoor readability. Custom Accent recolors buttons, chips, and highlights live across every screen.",
+                )
+              }
+            }
+          }
+        }
+      }
 
       // About Card
       item {
@@ -643,7 +659,7 @@ fun SettingsScreen(
               Spacer(modifier = Modifier.width(12.dp))
               Column {
                 Text(
-                  text = "Fast-Test Optimizer (AI) v${BuildConfig.VERSION_NAME}",
+                  text = "DeviceGuard VM + AI v${BuildConfig.VERSION_NAME}",
                   style = MaterialTheme.typography.titleMedium,
                   color = MaterialTheme.colorScheme.onBackground,
                 )
@@ -656,13 +672,23 @@ fun SettingsScreen(
             }
             Spacer(modifier = Modifier.height(10.dp))
             Text(
-              text = "All integrity verification, root detection, device care telemetry, and audit logs run strictly on-device. No analytics, no ads, and no cloud uploads.",
+              text = "Runs locally on your device with optional user-owned GitHub, WebDAV, Supabase, or Custom HTTPS cloud sync. Zero Firebase, zero analytics, and zero ads.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Spacer(modifier = Modifier.height(12.dp))
+            GuardOutlinedButton(
+              onClick = onReplayOnboarding,
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_replay_tour_button"),
+            ) {
+              ButtonLabel("Replay Welcome Tour & Intro")
+            }
           }
         }
       }
+      } // end HELP category
 
       item { Spacer(modifier = Modifier.height(16.dp)) }
     }
@@ -725,6 +751,26 @@ private fun SettingToggleRow(
       checked = checked,
       onCheckedChange = onCheckedChange,
       modifier = Modifier.testTag(testTag),
+    )
+  }
+}
+
+@Composable
+private fun ModeGuideRow(
+  title: String,
+  body: String,
+) {
+  Column(modifier = Modifier.fillMaxWidth()) {
+    Text(
+      text = title,
+      style = MaterialTheme.typography.labelLarge,
+      fontWeight = FontWeight.SemiBold,
+      color = MaterialTheme.colorScheme.primary,
+    )
+    Text(
+      text = body,
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
   }
 }

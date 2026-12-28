@@ -96,12 +96,54 @@ private enum class AppSortMode(val label: String) {
   SDK("Target SDK"),
 }
 
+private data class MicroGGuideItem(
+  val id: String,
+  val title: String,
+  val subtitle: String,
+  val details: String,
+)
+
+private val MicroGGuides = listOf(
+  MicroGGuideItem(
+    id = "guide_microg_re",
+    title = "microG-RE (ReVanced GmsCore)",
+    subtitle = "Lightweight side-by-side helper • No root needed",
+    details = "Package: app.revanced.android.gms. Unlike full microG, microG-RE does NOT replace Google Play Services — it runs peacefully alongside it. Patched ReVanced apps connect to microG-RE for sign-in, watch history, subscriptions, and push notifications.\n\nQuick setup:\n1. Download the latest APK from official ReVanced/GmsCore GitHub releases.\n2. Install it (allow 'Install unknown apps' only for your browser/file manager).\n3. Set Battery to Unrestricted so Android doesn't kill notifications.\n4. Open microG-RE → Google Account → Sign in.",
+  ),
+  MicroGGuideItem(
+    id = "guide_microg_full",
+    title = "Full microG GmsCore (De-Googled ROMs)",
+    subtitle = "Full Play Services replacement • Needs ROM support",
+    details = "Package: com.google.android.gms (on LineageOS for microG, CalyxOS, /e/OS, etc.). Designed for phones without official Google Play Services. It requires OS-level Signature Spoofing so apps believe it is Google Play Services.\n\nNote: Do NOT install full microG over official Play Services on a stock phone — use microG-RE instead.",
+  ),
+  MicroGGuideItem(
+    id = "guide_revanced_mgr",
+    title = "ReVanced Manager & Patching Order",
+    subtitle = "Pairs with microG-RE • Official GitHub tool",
+    details = "Package: app.revanced.manager.flutter. ReVanced Manager patches compatible apps so they route Google requests to microG-RE (app.revanced.android.gms).\n\nRecommended order:\n1. Install microG-RE first and disable battery optimization.\n2. Sign in inside microG-RE Settings.\n3. Install ReVanced Manager from its official GitHub.\n4. Patch your supported app and confirm the GmsCore Support patch is enabled.",
+  ),
+  MicroGGuideItem(
+    id = "guide_companions",
+    title = "DroidGuard & UnifiedNlp",
+    subtitle = "Play Integrity & offline location helpers",
+    details = "• DroidGuard (org.microg.gms.droidguard): optional helper on full microG ROMs for older SafetyNet/integrity compatibility. Modern banking/Play Integrity checks may still fail on unlocked bootloaders or custom ROMs.\n• UnifiedNlp (org.microg.nlp): provides optional network/cell-tower location without Google servers (useful on de-Googled phones).",
+  ),
+  MicroGGuideItem(
+    id = "guide_github_login",
+    title = "Can microG-RE fix GitHub APK login?",
+    subtitle = "Short answer: No — here's why",
+    details = "Firebase Google Sign-In in GitHub-built APKs fails because:\n1. GitHub sync omits app/google-services.json (required to validate tokens).\n2. GitHub generates a different APK signing SHA-1 key than AI Studio.\n3. microG-RE only serves apps patched for app.revanced.android.gms, not standard Credential Manager apps.\n\nBecause this app now runs 100% locally with zero login and zero cloud backups, it works cleanly on GitHub APKs, stock phones, and de-Googled microG phones alike.",
+  ),
+)
+
 private val MicroGChecklist = listOf(
-  Triple("mg_install", "Install microG-RE (app.revanced.android.gms)", "Use only official GitHub releases of microG-RE / ReVanced GmsCore."),
-  Triple("mg_battery", "Disable battery optimization for microG-RE", "Set microG-RE to Unrestricted battery so push messaging and sign-in stay awake."),
-  Triple("mg_signin", "Sign in inside microG-RE Settings", "Open microG-RE → Google Account to link supported patched apps safely."),
-  Triple("mg_cloud", "Verify Cloud Messaging (FCM) status", "Confirm Google device registration and cloud messaging show Connected."),
-  Triple("mg_spoof", "Check signature spoofing (full microG ROMs only)", "Standard microG-RE uses its own package ID and does not need ROM signature spoofing."),
+  Triple("mg_install", "1. Install microG-RE (app.revanced.android.gms)", "Use only official GitHub releases of ReVanced GmsCore / microG-RE."),
+  Triple("mg_battery", "2. Disable battery optimization for microG-RE", "Set microG-RE to Unrestricted battery so push messaging and sign-in stay awake."),
+  Triple("mg_signin", "3. Sign in inside microG-RE Settings", "Open microG-RE → Google Account to link supported patched apps safely."),
+  Triple("mg_cloud", "4. Enable Cloud Messaging (FCM)", "Confirm Device Registration & Cloud Messaging show Connected in microG-RE."),
+  Triple("mg_revanced", "5. Pair with ReVanced Manager", "Include the GmsCore Support patch when patching supported apps."),
+  Triple("mg_spoof", "6. Signature spoofing (full microG ROMs only)", "microG-RE uses its own package ID and does NOT need ROM signature spoofing."),
+  Triple("mg_fix_login", "Troubleshooting: Infinite loading / login error", "Clear microG-RE cache, disable battery saver temporarily, and ensure your phone date/time is set to Automatic."),
 )
 
 private fun formatApkSize(bytes: Long): String {
@@ -624,19 +666,86 @@ private fun MicroGHubContent(
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             GuardButton(
               onClick = { onOpenExternalUrl("https://github.com/ReVanced/GmsCore/releases") },
-              modifier = Modifier.weight(1f),
+              modifier = Modifier.weight(1f).testTag("microg_open_releases"),
             ) {
               Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
-              ButtonLabel("Releases")
+              ButtonLabel("microG-RE")
             }
             GuardOutlinedButton(
               onClick = onOpenBatterySettings,
-              modifier = Modifier.weight(1f),
+              modifier = Modifier.weight(1f).testTag("microg_open_battery"),
             ) {
               Icon(Icons.Filled.BatteryAlert, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
               ButtonLabel("Battery Opt.")
+            }
+          }
+          Spacer(modifier = Modifier.height(8.dp))
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            GuardOutlinedButton(
+              onClick = { onOpenExternalUrl("https://github.com/ReVanced/revanced-manager/releases") },
+              modifier = Modifier.weight(1f).testTag("microg_open_revanced_mgr"),
+            ) {
+              Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              ButtonLabel("ReVanced Mgr")
+            }
+            GuardOutlinedButton(
+              onClick = { onOpenExternalUrl("https://github.com/microg/GmsCore/wiki") },
+              modifier = Modifier.weight(1f).testTag("microg_open_wiki"),
+            ) {
+              Icon(Icons.Filled.Info, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              ButtonLabel("microG Wiki")
+            }
+          }
+          Spacer(modifier = Modifier.height(6.dp))
+          Text(
+            text = "External links are blocked automatically while Offline Mode is turned ON.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+    }
+
+    item {
+      SectionHeader(eyebrow = "Guides & Explanations", title = "What Each Tool Does")
+    }
+    items(MicroGGuides, key = { it.id }) { guide ->
+      var expanded by remember { mutableStateOf(guide.id == "guide_microg_re") }
+      Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, if (expanded) MaterialTheme.colorScheme.primary.copy(alpha = 0.4f) else palette.cardBorder),
+        modifier = Modifier
+          .fillMaxWidth()
+          .animateContentSize()
+          .clip(MaterialTheme.shapes.large)
+          .clickable { expanded = !expanded }
+          .testTag(guide.id),
+      ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(guide.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
+              Text(guide.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+            Icon(
+              imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+              contentDescription = if (expanded) "Collapse guide" else "Expand guide",
+              tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          AnimatedVisibility(visible = expanded) {
+            Column {
+              Spacer(modifier = Modifier.height(8.dp))
+              Text(
+                text = guide.details,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
             }
           }
         }
@@ -645,7 +754,7 @@ private fun MicroGHubContent(
 
     if (overview != null) {
       item {
-        SectionHeader(eyebrow = "Detected Packages", title = "Components")
+        SectionHeader(eyebrow = "Detected Packages", title = "Installed Status")
       }
       items(overview.components, key = { it.packageName }) { comp ->
         MicroGComponentCard(

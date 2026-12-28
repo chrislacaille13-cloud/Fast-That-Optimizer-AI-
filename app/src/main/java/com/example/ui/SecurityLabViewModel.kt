@@ -4,6 +4,8 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.core.builder.BuiltApkArtifact
+import com.example.core.builder.GitHubCloudApkBuilder
 import com.example.core.builder.ZipProjectAnalysis
 import com.example.core.builder.ZipProjectAnalyzer
 import com.example.core.scanner.RemediationExecutor
@@ -12,6 +14,7 @@ import com.example.core.security.MalwareDeviceScanReport
 import com.example.core.security.MalwareScannerEngine
 import com.example.core.security.ThreatActionType
 import com.example.data.SecurityAndAiRepository
+import com.example.data.UserPreferencesRepository
 import com.example.data.local.MalwareScanEntity
 import java.io.File
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -40,12 +43,20 @@ data class SecurityLabUiState(
   val fileReport: FileThreatReport? = null,
   val isAnalyzingZip: Boolean = false,
   val zipAnalysis: ZipProjectAnalysis? = null,
+  val lastZipUri: Uri? = null,
+  val isBuildingApk: Boolean = false,
+  val apkBuildProgress: String = "",
+  val builtApk: BuiltApkArtifact? = null,
+  val offlineMode: Boolean = false,
+  val savedGithubToken: String = "",
   val errorMessage: String? = null,
 )
 
 class SecurityLabViewModel(
   private val malwareScanner: MalwareScannerEngine,
   private val zipAnalyzer: ZipProjectAnalyzer,
+  private val gitHubApkBuilder: GitHubCloudApkBuilder,
+  private val preferencesRepository: UserPreferencesRepository,
   private val repository: SecurityAndAiRepository,
   private val remediation: RemediationExecutor,
 ) : ViewModel() {
@@ -59,6 +70,19 @@ class SecurityLabViewModel(
 
   private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
   val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+  init {
+    viewModelScope.launch {
+      preferencesRepository.userSettings.collect { settings ->
+        _uiState.update {
+          it.copy(
+            offlineMode = settings.offlineMode,
+            savedGithubToken = settings.githubToken,
+          )
+        }
+      }
+    }
+  }
 
   fun selectTab(tab: LabTab) {
     _uiState.update { it.copy(selectedTab = tab, errorMessage = null) }
@@ -139,7 +163,15 @@ class SecurityLabViewModel(
   fun analyzeZipProject(uri: Uri) {
     if (_uiState.value.isAnalyzingZip) return
     viewModelScope.launch {
-      _uiState.update { it.copy(isAnalyzingZip = true, errorMessage = null) }
+      _uiState.update {
+        it.copy(
+          isAnalyzingZip = true,
+          lastZipUri = uri,
+          builtApk = null,
+          apkBuildProgress = "",
+          errorMessage = null,
+        )
+      }
       runCatching {
         zipAnalyzer.analyzeZip(uri)
       }.onSuccess { analysis ->
@@ -154,6 +186,112 @@ class SecurityLabViewModel(
         }
       }
     }
+  }
+
+  fun extractPrebuiltApkFromZip() {
+    val uri = _uiState.value.lastZipUri ?: return
+    val analysis = _uiState.value.zipAnalysis ?: return
+    if (_uiState.value.isBuildingApk) return
+    viewModelScope.launch {
+      _uiState.update {
+        it.copy(
+          isBuildingApk = true,
+          apkBuildProgress = "Extracting .apk from ${analysis.fileName}…",
+          errorMessage = null,
+        )
+      }
+      gitHubApkBuilder.extractPrebuiltApkFromZip(
+        zipUri = uri,
+        fallbackName = analysis.fileName.removeSuffix(".zip") + ".apk",
+      ).onSuccess { artifact ->
+        _uiState.update {
+          it.copy(isBuildingApk = false, apkBuildProgress = "", builtApk = artifact)
+        }
+        _messages.tryEmit("Extracted ${artifact.fileName} locally!")
+      }.onFailure { err ->
+        _uiState.update {
+          it.copy(
+            isBuildingApk = false,
+            apkBuildProgress = "",
+            errorMessage = err.localizedMessage ?: "Could not extract .apk from ZIP.",
+          )
+        }
+      }
+    }
+  }
+
+  fun compileZipOnGitHub(githubToken: String, repoName: String, rememberToken: Boolean) {
+    val uri = _uiState.value.lastZipUri ?: return
+    val analysis = _uiState.value.zipAnalysis ?: return
+    if (_uiState.value.isBuildingApk) return
+    viewModelScope.launch {
+      if (rememberToken && githubToken.isNotBlank()) {
+        preferencesRepository.updateGitHubToken(githubToken)
+      }
+      _uiState.update {
+        it.copy(
+          isBuildingApk = true,
+          apkBuildProgress = "Starting GitHub Actions APK compiler…",
+          builtApk = null,
+          errorMessage = null,
+        )
+      }
+      gitHubApkBuilder.buildApkViaGitHubActions(
+        zipUri = uri,
+        analysis = analysis,
+        githubToken = githubToken,
+        repoNameInput = repoName,
+        offlineMode = _uiState.value.offlineMode,
+        onProgress = { msg ->
+          _uiState.update { it.copy(apkBuildProgress = msg) }
+        },
+      ).onSuccess { artifact ->
+        _uiState.update {
+          it.copy(
+            isBuildingApk = false,
+            apkBuildProgress = "",
+            builtApk = artifact,
+          )
+        }
+        _messages.tryEmit("Compiled ${artifact.fileName} via GitHub Actions!")
+      }.onFailure { err ->
+        _uiState.update {
+          it.copy(
+            isBuildingApk = false,
+            apkBuildProgress = "",
+            errorMessage = err.localizedMessage ?: "GitHub APK build failed.",
+          )
+        }
+      }
+    }
+  }
+
+  fun saveBuiltApkToUri(destinationUri: Uri) {
+    val apk = _uiState.value.builtApk ?: return
+    viewModelScope.launch {
+      runCatching {
+        zipAnalyzer.copyFileToUri(apk.apkFile, destinationUri)
+      }.onSuccess {
+        _messages.tryEmit("Saved ${apk.fileName} successfully.")
+      }.onFailure { err ->
+        _messages.tryEmit(err.localizedMessage ?: "Failed saving APK file.")
+      }
+    }
+  }
+
+  fun shareBuiltApk(onShareFile: (File, String, String) -> Unit) {
+    val apk = _uiState.value.builtApk ?: return
+    onShareFile(
+      apk.apkFile,
+      "application/vnd.android.package-archive",
+      "DeviceGuard VM + AI Built APK — ${apk.fileName}",
+    )
+  }
+
+  fun scanBuiltApkInVirusLab() {
+    val apk = _uiState.value.builtApk ?: return
+    _uiState.update { it.copy(selectedTab = LabTab.VIRUS_SCANNER) }
+    inspectPickedFile(Uri.fromFile(apk.apkFile))
   }
 
   fun exportBuildKitToUri(destinationUri: Uri) {
@@ -175,7 +313,7 @@ class SecurityLabViewModel(
       runCatching {
         zipAnalyzer.createShareableBuildKitFile(analysis)
       }.onSuccess { file ->
-        onShareFile(file, "application/zip", "Fast-Test Optimizer (AI) APK Build Kit — ${analysis.fileName}")
+        onShareFile(file, "application/zip", "DeviceGuard VM + AI APK Build Kit — ${analysis.fileName}")
       }.onFailure { err ->
         _messages.tryEmit(err.localizedMessage ?: "Failed to prepare Build Kit ZIP.")
       }
@@ -225,11 +363,20 @@ class SecurityLabViewModel(
   class Factory(
     private val malwareScanner: MalwareScannerEngine,
     private val zipAnalyzer: ZipProjectAnalyzer,
+    private val gitHubApkBuilder: GitHubCloudApkBuilder,
+    private val preferencesRepository: UserPreferencesRepository,
     private val repository: SecurityAndAiRepository,
     private val remediation: RemediationExecutor,
   ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T =
-      SecurityLabViewModel(malwareScanner, zipAnalyzer, repository, remediation) as T
+      SecurityLabViewModel(
+        malwareScanner = malwareScanner,
+        zipAnalyzer = zipAnalyzer,
+        gitHubApkBuilder = gitHubApkBuilder,
+        preferencesRepository = preferencesRepository,
+        repository = repository,
+        remediation = remediation,
+      ) as T
   }
 }

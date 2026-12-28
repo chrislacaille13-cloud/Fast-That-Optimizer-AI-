@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.core.builder.BuiltApkArtifact
 import com.example.core.builder.ZipProjectAnalysis
 import com.example.ui.theme.LocalIntegrityColors
 
@@ -40,11 +41,22 @@ import com.example.ui.theme.LocalIntegrityColors
 fun ZipToApkLabSection(
   analysis: ZipProjectAnalysis?,
   isAnalyzing: Boolean,
+  isBuildingApk: Boolean,
+  apkBuildProgress: String,
+  builtApk: BuiltApkArtifact?,
+  offlineMode: Boolean,
+  savedGithubToken: String,
   onPickZip: () -> Unit,
   onSaveBuildKit: () -> Unit,
   onShareBuildKit: () -> Unit,
   onCopyWorkflow: (String) -> Unit,
-  onFixWithAi: (String) -> Unit,
+  onExtractPrebuiltApk: () -> Unit,
+  onCompileOnGitHub: (String, String, Boolean) -> Unit,
+  onSaveBuiltApk: () -> Unit,
+  onShareBuiltApk: () -> Unit,
+  onScanBuiltApk: () -> Unit,
+  onCopyTermuxScript: (String) -> Unit,
+  onFixWithAi: ((String) -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalIntegrityColors.current
@@ -53,11 +65,11 @@ fun ZipToApkLabSection(
     verticalArrangement = Arrangement.spacedBy(12.dp),
     modifier = modifier.fillMaxWidth(),
   ) {
-    // Honest capability card
+    // APK Lab capability card
     Surface(
-      color = MaterialTheme.colorScheme.surfaceContainerHigh,
+      color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
       shape = MaterialTheme.shapes.medium,
-      border = BorderStroke(1.dp, palette.cardBorder),
+      border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
       modifier = Modifier.fillMaxWidth(),
     ) {
       Row(
@@ -67,14 +79,14 @@ fun ZipToApkLabSection(
         Icon(
           imageVector = Icons.Filled.Info,
           contentDescription = null,
-          tint = palette.info,
+          tint = MaterialTheme.colorScheme.primary,
           modifier = Modifier.padding(top = 2.dp).size(18.dp),
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-          text = "Android apps cannot run Gradle/AAPT2 on-device to compile raw source code into a signed APK. Instead, this lab inspects any .zip, catches build blockers (like google-services.json package mismatches or missing index.html), and exports a ready-to-build APK Kit ZIP with a custom GitHub Actions workflow.",
+          text = "APK Lab turns any project .zip into a real APK in every supported way while keeping the full APK Build Kit guide intact: extract bundled .apk files offline with 1 tap, compile Android / Flutter / React Native source ZIPs via GitHub Actions in-app (then save, share, or scan in Virus Lab), or copy build-apk-local.sh and run zip2apk inside the built-in VM terminal.",
           style = MaterialTheme.typography.bodySmall,
-          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          color = MaterialTheme.colorScheme.onSurface,
         )
       }
     }
@@ -83,7 +95,7 @@ fun ZipToApkLabSection(
     Surface(
       color = MaterialTheme.colorScheme.surfaceContainer,
       shape = MaterialTheme.shapes.large,
-      border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+      border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
       modifier = Modifier.fillMaxWidth(),
     ) {
       Column(
@@ -98,13 +110,14 @@ fun ZipToApkLabSection(
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-          text = "Analyze Project ZIP & Generate APK Kit",
+          text = "APK Lab: Turn Any Project ZIP into an APK",
           style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold,
           color = MaterialTheme.colorScheme.onBackground,
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-          text = "Supports Android Gradle, Flutter, React Native/Expo, Web/HTML, and pre-built APK archives.",
+          text = "Supports Android Gradle, Flutter, React Native/Expo, Web/HTML, AI-generated ZIPs, and bundled APK archives.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -275,17 +288,34 @@ fun ZipToApkLabSection(
               Spacer(modifier = Modifier.width(6.dp))
               ButtonLabel("Copy YAML")
             }
-            GuardOutlinedButton(
-              onClick = { onFixWithAi(analysis.toSummaryText()) },
-              modifier = Modifier.weight(1f).testTag("zip_fix_with_ai_button"),
-            ) {
-              Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-              Spacer(modifier = Modifier.width(6.dp))
-              ButtonLabel("Fix with AI")
+            if (onFixWithAi != null) {
+              GuardOutlinedButton(
+                onClick = { onFixWithAi(analysis.toSummaryText()) },
+                modifier = Modifier.weight(1f).testTag("zip_fix_with_ai_button"),
+              ) {
+                Icon(Icons.Filled.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                ButtonLabel("Fix with AI")
+              }
             }
           }
         }
       }
+
+      ZipApkBuilderCards(
+        analysis = analysis,
+        isBuildingApk = isBuildingApk,
+        apkBuildProgress = apkBuildProgress,
+        builtApk = builtApk,
+        offlineMode = offlineMode,
+        savedGithubToken = savedGithubToken,
+        onExtractPrebuiltApk = onExtractPrebuiltApk,
+        onCompileOnGitHub = onCompileOnGitHub,
+        onSaveBuiltApk = onSaveBuiltApk,
+        onShareBuiltApk = onShareBuiltApk,
+        onScanBuiltApk = onScanBuiltApk,
+        onCopyTermuxScript = onCopyTermuxScript,
+      )
     }
   }
 }

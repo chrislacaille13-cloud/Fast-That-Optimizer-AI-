@@ -174,7 +174,7 @@ class RemediationExecutor(private val context: Context) {
     val payload = if (asJson) formatJsonReport(scan, includeSpecs) else formatTextReport(scan, includeSpecs)
     val intent = Intent(Intent.ACTION_SEND).apply {
       type = "text/plain"
-      putExtra(Intent.EXTRA_SUBJECT, "Fast-Test Optimizer (AI) Integrity Report — Score ${scan.score}/100")
+      putExtra(Intent.EXTRA_SUBJECT, "DeviceGuard VM + AI Integrity Report — Score ${scan.score}/100")
       putExtra(Intent.EXTRA_TEXT, payload)
       addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
@@ -217,7 +217,7 @@ class RemediationExecutor(private val context: Context) {
   fun formatTextReport(scan: IntegrityScanResult, includeSpecs: Boolean = true): String {
     val df = SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.US)
     return buildString {
-      appendLine("Fast-Test Optimizer (AI) — Device Integrity & Root Audit")
+      appendLine("DeviceGuard VM + AI — Device Integrity & Root Audit")
       appendLine("Date: ${df.format(Date(scan.timestampMillis))}")
       appendLine("Score: ${scan.score}/100 (${scan.verdict.name})")
       appendLine("Summary: ${scan.passCount} pass • ${scan.warnCount} warn • ${scan.failCount} fail • ${scan.infoCount} info")

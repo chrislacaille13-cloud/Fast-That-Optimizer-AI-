@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Fast-Test Optimizer (AI)</string>
+    <string name="app_name">DeviceGuard VM + AI</string>
     <string name="nav_verify">Verify</string>
     <string name="nav_checks">Checks</string>
     <string name="nav_restore">Restore</string>
@@ -114,7 +114,7 @@
     <string name="settings_reset_color">Reset Default</string>
     <string name="settings_scanner">Scanner Engine</string>
     <string name="settings_auto_scan">Auto-scan on launch</string>
-    <string name="settings_auto_scan_sub">Run an integrity audit automatically when opening Fast-Test Optimizer (AI)</string>
+    <string name="settings_auto_scan_sub">Run an integrity audit automatically when opening DeviceGuard VM + AI</string>
     <string name="settings_scan_depth">Scan Profile</string>
     <string name="settings_rescan_prompt">Re-verify prompt after fixes</string>
     <string name="settings_rescan_prompt_sub">Show a quick re-scan banner when returning from System Settings</string>
@@ -122,30 +122,27 @@
     <string name="settings_include_specs">Include device specs in reports</string>
     <string name="settings_include_specs_sub">Add model, build tags, and patch info when sharing audits</string>
     <string name="settings_retention">Audit History Retention</string>
-    <string name="settings_about">About Fast-Test Optimizer (AI)</string>
+    <string name="settings_about">About DeviceGuard VM + AI</string>
 
     <!-- Apps Manager & microG-RE -->
     <string name="nav_apps">Apps</string>
-    <string name="nav_lab">Lab</string>
-    <string name="nav_ai">AI Studio</string>
+    <string name="nav_lab">ZIP→APK</string>
+    <string name="nav_vm">VM Lab</string>
+    <string name="nav_ai">Builder</string>
     <string name="apps_title">App Manager</string>
     <string name="apps_subtitle">Inspect Installed, Play Store, Built-in &amp; microG-RE apps</string>
     <string name="apps_search_hint">Search apps or package IDs…</string>
     <string name="microg_title">microG-RE Hub</string>
     <string name="microg_subtitle">Open-source GmsCore &amp; ReVanced services diagnostics</string>
 
-    <!-- AI Studio -->
-    <string name="ai_title">AI Studio</string>
-    <string name="ai_subtitle">Private chats, virus analyst, code fixer &amp; image studio</string>
-    <string name="ai_prompt_hint">Ask Fast-Test Optimizer (AI)…</string>
+    <!-- Offline AI Studio -->
+    <string name="ai_title">Offline AI Studio</string>
+    <string name="ai_subtitle">On-device neural RAG, virus analyst, code fixer &amp; art synth</string>
+    <string name="ai_prompt_hint">Ask DeviceGuard AI…</string>
     <string name="ai_generate">Send</string>
-    <string name="ai_generating">Streaming…</string>
-    <string name="ai_honest_note">Private chat history stays on this phone unless you back it up to your Google account or a ZIP file.</string>
+    <string name="ai_generating">Thinking…</string>
+    <string name="ai_honest_note">Private chat history and custom neural training stay 100% on your device unless you export a local ZIP backup.</string>
 
-    <!-- Google Sign-In & Backup -->
+    <!-- Local Backup -->
     <string name="nav_backup">Backup</string>
-    <string name="auth_subtitle">Optimize speed, audit security, run private AI tools, and back up your data securely with your Google account.</string>
-    <string name="auth_continue_google">Continue with Google</string>
-    <string name="auth_skip_for_now">Skip for now (use without cloud backup)</string>
-    <string name="auth_privacy_note">Google Sign-In is only needed for Google Account cloud backups. All optimizer, security, AI, and local ZIP tools work without signing in.</string>
 </resources>

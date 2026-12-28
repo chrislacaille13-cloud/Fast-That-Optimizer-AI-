@@ -337,7 +337,7 @@ fun RestoreScreen(
           QuickToolRow(
             icon = Icons.Filled.Key,
             title = "Reset Hardware Keystore",
-            subtitle = "Delete & regenerate Fast-Test Optimizer (AI) EC key in TEE/StrongBox, then re-verify",
+            subtitle = "Delete & regenerate DeviceGuard VM + AI EC key in TEE/StrongBox, then re-verify",
             actionLabel = stringResource(R.string.action_apply),
             accent = palette.info,
             onClick = { onExecuteAction(RemediationActionType.RESET_APP_KEYSTORE, null) },
@@ -346,7 +346,7 @@ fun RestoreScreen(
           QuickToolRow(
             icon = Icons.Filled.CleaningServices,
             title = "Clear Diagnostic Cache",
-            subtitle = "Purge temporary local diagnostic files stored by Fast-Test Optimizer (AI)",
+            subtitle = "Purge temporary local diagnostic files stored by DeviceGuard VM + AI",
             actionLabel = stringResource(R.string.action_apply),
             accent = palette.pass,
             onClick = { onExecuteAction(RemediationActionType.CLEAR_APP_CACHE, null) },

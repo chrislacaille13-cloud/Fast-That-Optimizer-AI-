@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
 import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -9,10 +10,13 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,18 +39,26 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -56,7 +68,9 @@ import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,6 +83,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.local.AiConversationEntity
@@ -78,6 +93,7 @@ import com.example.ui.AiStudioUiState
 import com.example.ui.ImageAspectChoice
 import com.example.ui.components.AiHistorySheet
 import com.example.ui.components.ButtonLabel
+import com.example.ui.components.GuardButton
 import com.example.ui.components.GuardIconButton
 import com.example.ui.components.GuardOutlinedButton
 import com.example.ui.theme.LocalIntegrityColors
@@ -104,15 +120,20 @@ fun AiStudioScreen(
   onClearAllChats: () -> Unit,
   onSearchChange: (String) -> Unit,
   onExportCurrentChat: () -> Unit,
-  onAttachImageUri: (android.net.Uri) -> Unit,
+  onAttachImageUri: (Uri) -> Unit,
   onClearPendingImage: () -> Unit,
   onAttachContext: (String, String) -> Unit,
   onClearAttachment: () -> Unit,
   onSaveImageToGallery: (String) -> Unit,
   onShareImageFile: (File, String, String) -> Unit,
+  onSaveGeneratedZip: (String, Uri) -> Unit = { _, _ -> },
+  onAuditGeneratedZip: (File) -> Unit = {},
+  onUpdateOnlineAiConfig: (Boolean, String, String) -> Unit = { _, _, _ -> },
   onCopyText: (String) -> Unit,
   onShareText: (String) -> Unit,
   onOpenSettings: () -> Unit,
+  onTrainModel: (String, String) -> Unit = { _, _ -> },
+  onClearCustomTraining: () -> Unit = {},
   onBack: (() -> Unit)? = null,
   resetTick: Int = 0,
   modifier: Modifier = Modifier,
@@ -124,12 +145,27 @@ fun AiStudioScreen(
   val palette = LocalIntegrityColors.current
   var showHistorySheet by remember { mutableStateOf(false) }
   var showAttachMenu by remember { mutableStateOf(false) }
+  var showTrainBrainDialog by remember { mutableStateOf(false) }
+  var showOnlineAiDialog by remember { mutableStateOf(false) }
+  var pendingSaveZipPath by remember { mutableStateOf<String?>(null) }
   val listState = rememberLazyListState()
+
+  val saveZipLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.CreateDocument("application/zip")
+  ) { uri ->
+    val srcPath = pendingSaveZipPath
+    pendingSaveZipPath = null
+    if (uri != null && !srcPath.isNullOrBlank()) {
+      onSaveGeneratedZip(srcPath, uri)
+    }
+  }
 
   LaunchedEffect(resetTick) {
     if (resetTick > 0) {
       showHistorySheet = false
       showAttachMenu = false
+      showTrainBrainDialog = false
+      showOnlineAiDialog = false
       listState.scrollToItem(0)
     }
   }
@@ -156,6 +192,7 @@ fun AiStudioScreen(
   }
 
   val isBusy = uiState.isGenerating || uiState.isGeneratingImage
+  val onlineActive = uiState.onlineAiEnabled && !uiState.offlineMode && uiState.onlineAiApiKey.isNotBlank()
 
   LaunchedEffect(messages.size, uiState.streamingText.length) {
     val total = messages.size + if (uiState.streamingText.isNotEmpty() || uiState.isGeneratingImage) 1 else 0
@@ -209,20 +246,33 @@ fun AiStudioScreen(
         Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = "Fast-Test Optimizer (AI) Studio",
+            text = if (onlineActive) "DeviceGuard AI (Online Boost)" else "Offline Neural AI",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,
           )
+          val stats = uiState.brainStats
           Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Lock, contentDescription = null, tint = palette.pass, modifier = Modifier.size(12.dp))
+            Icon(
+              imageVector = if (onlineActive) Icons.Filled.Cloud else Icons.Filled.Lock,
+              contentDescription = null,
+              tint = if (onlineActive) palette.info else palette.pass,
+              modifier = Modifier.size(12.dp),
+            )
             Spacer(modifier = Modifier.width(4.dp))
             Text(
-              text = "Private on-device history • ${conversations.size} chat(s)",
+              text = when {
+                onlineActive -> "${uiState.onlineAiModel} active • Zero Firebase"
+                stats != null -> "100% Local • ${stats.totalKnowledgeChunks} vectors • ${stats.vocabularySize} vocab"
+                else -> "100% Local • ${conversations.size} chat(s)"
+              },
               style = MaterialTheme.typography.labelSmall,
-              color = palette.pass,
+              color = if (onlineActive) palette.info else palette.pass,
             )
           }
+        }
+        GuardIconButton(onClick = { showTrainBrainDialog = true }, modifier = Modifier.testTag("ai_train_brain_button")) {
+          Icon(Icons.Filled.Psychology, contentDescription = "Inspect and train local AI brain", tint = MaterialTheme.colorScheme.secondary)
         }
         GuardIconButton(onClick = onNewChat, modifier = Modifier.testTag("ai_new_chat_button")) {
           Icon(Icons.Filled.AddComment, contentDescription = "New private chat", tint = MaterialTheme.colorScheme.primary)
@@ -233,6 +283,46 @@ fun AiStudioScreen(
         GuardIconButton(onClick = onOpenSettings, modifier = Modifier.testTag("ai_open_settings")) {
           Icon(Icons.Filled.Settings, contentDescription = "Settings", tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
+      }
+
+      // Engine status & Optional Online AI (OFF by default) chips
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+          .fillMaxWidth()
+          .horizontalScroll(rememberScrollState())
+          .padding(horizontal = 16.dp, vertical = 2.dp),
+      ) {
+        FilterChip(
+          selected = !onlineActive,
+          onClick = { showTrainBrainDialog = true },
+          label = { Text("Offline Neural Brain (Train)", style = MaterialTheme.typography.labelSmall) },
+          leadingIcon = { Icon(Icons.Filled.Memory, contentDescription = null, modifier = Modifier.size(14.dp)) },
+          modifier = Modifier.testTag("ai_engine_offline_chip"),
+        )
+        FilterChip(
+          selected = uiState.onlineAiEnabled && !uiState.offlineMode,
+          onClick = { showOnlineAiDialog = true },
+          label = {
+            Text(
+              text = when {
+                uiState.offlineMode -> "Online AI: Blocked (Offline Mode)"
+                uiState.onlineAiEnabled -> "Online AI: ON (${uiState.onlineAiModel})"
+                else -> "Online AI: OFF (Optional)"
+              },
+              style = MaterialTheme.typography.labelSmall,
+            )
+          },
+          leadingIcon = {
+            Icon(
+              imageVector = if (onlineActive) Icons.Filled.Cloud else Icons.Filled.CloudOff,
+              contentDescription = null,
+              modifier = Modifier.size(14.dp),
+            )
+          },
+          modifier = Modifier.testTag("ai_online_toggle_chip"),
+        )
       }
 
       // Mode Selector Strip
@@ -247,9 +337,55 @@ fun AiStudioScreen(
           FilterChip(
             selected = uiState.activeMode == mode,
             onClick = { onSelectMode(mode) },
-            label = { Text(mode.label, style = MaterialTheme.typography.labelMedium) },
+            label = {
+              Text(
+                text = if (mode == AiStudioMode.APP_BUILDER) "★ ${mode.label}" else mode.label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (mode == AiStudioMode.APP_BUILDER || uiState.activeMode == mode) FontWeight.Bold else FontWeight.Medium,
+              )
+            },
             modifier = Modifier.testTag("ai_mode_${mode.id}"),
           )
+        }
+      }
+
+      if (uiState.activeMode != AiStudioMode.APP_BUILDER && messages.isEmpty()) {
+        Surface(
+          color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+          shape = RoundedCornerShape(14.dp),
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { onSelectMode(AiStudioMode.APP_BUILDER) }
+            .testTag("ai_spotlight_app_builder"),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.AutoAwesome,
+              contentDescription = "Switch to Full App Builder",
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(18.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Full App Builder (AI → ZIP → APK)",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+              )
+              Text(
+                text = "Tap to synthesize complete Android Compose .zip projects & send to APK Lab.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
         }
       }
 
@@ -284,21 +420,26 @@ fun AiStudioScreen(
       ) {
         if (messages.isEmpty() && !isBusy) {
           item {
+            val isBuilder = uiState.activeMode == AiStudioMode.APP_BUILDER
             Surface(
-              color = MaterialTheme.colorScheme.surfaceContainer,
+              color = if (isBuilder) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f) else MaterialTheme.colorScheme.surfaceContainer,
               shape = MaterialTheme.shapes.large,
-              border = BorderStroke(1.dp, palette.cardBorder),
+              border = BorderStroke(if (isBuilder) 1.2.dp else 1.dp, if (isBuilder) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else palette.cardBorder),
               modifier = Modifier.fillMaxWidth(),
             ) {
               Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                  text = uiState.activeMode.label,
+                  text = if (isBuilder) "★ ${uiState.activeMode.label} (AI → ZIP → APK)" else uiState.activeMode.label,
                   style = MaterialTheme.typography.titleMedium,
                   fontWeight = FontWeight.Bold,
                   color = MaterialTheme.colorScheme.onBackground,
                 )
                 Text(
-                  text = uiState.activeMode.shortHint,
+                  text = if (isBuilder) {
+                    "Generates complete multi-file Android Studio + Jetpack Compose + GitHub Actions .zip project builds right on your device, ready for 1-tap APK compilation in APK Lab."
+                  } else {
+                    uiState.activeMode.shortHint
+                  },
                   style = MaterialTheme.typography.bodySmall,
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -329,8 +470,16 @@ fun AiStudioScreen(
             onRegenerate = onRegenerate,
             onSaveImage = onSaveImageToGallery,
             onShareImage = { path ->
-              onShareImageFile(File(path), "image/png", "Fast-Test Optimizer (AI) Generated Image")
+              onShareImageFile(File(path), "image/png", "DeviceGuard VM + AI Art Synth Image")
             },
+            onSaveBuildZip = { path, suggestedName ->
+              pendingSaveZipPath = path
+              saveZipLauncher.launch("${suggestedName.replace(" ", "_")}_Project.zip")
+            },
+            onShareBuildZip = { file, appName ->
+              onShareImageFile(file, "application/zip", "DeviceGuard VM + AI App Build — $appName")
+            },
+            onAuditBuildZip = onAuditGeneratedZip,
           )
         }
 
@@ -346,7 +495,11 @@ fun AiStudioScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                   CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
                   Spacer(modifier = Modifier.width(8.dp))
-                  Text("Thinking & streaming…", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                  Text(
+                    text = if (uiState.activeMode == AiStudioMode.APP_BUILDER) "Building project files & ZIP…" else "Thinking & streaming…",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                  )
                 }
                 if (uiState.streamingText.isNotEmpty()) {
                   Spacer(modifier = Modifier.height(8.dp))
@@ -376,7 +529,7 @@ fun AiStudioScreen(
                 CircularProgressIndicator()
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                  text = "Generating image (may take 30–60s)…",
+                  text = "Synthesizing offline procedural art…",
                   style = MaterialTheme.typography.titleSmall,
                   color = MaterialTheme.colorScheme.onBackground,
                 )
@@ -507,8 +660,11 @@ fun AiStudioScreen(
               onValueChange = onDraftChange,
               placeholder = {
                 Text(
-                  if (uiState.activeMode == AiStudioMode.IMAGE_STUDIO) "Describe an image to generate…"
-                  else "Ask ${uiState.activeMode.label}…",
+                  when (uiState.activeMode) {
+                    AiStudioMode.IMAGE_STUDIO -> "Describe an image to generate…"
+                    AiStudioMode.APP_BUILDER -> "Describe an app to build into a .zip…"
+                    else -> "Ask ${uiState.activeMode.label}…"
+                  },
                   style = MaterialTheme.typography.bodySmall,
                 )
               },
@@ -558,8 +714,231 @@ fun AiStudioScreen(
       onDismiss = { showHistorySheet = false },
     )
   }
+
+  if (showTrainBrainDialog) {
+    TrainBrainDialog(
+      stats = uiState.brainStats,
+      onTrain = onTrainModel,
+      onClearCustom = onClearCustomTraining,
+      onDismiss = { showTrainBrainDialog = false },
+    )
+  }
+
+  if (showOnlineAiDialog) {
+    OnlineAiConfigDialog(
+      enabled = uiState.onlineAiEnabled,
+      offlineMode = uiState.offlineMode,
+      initialApiKey = uiState.onlineAiApiKey,
+      initialModel = uiState.onlineAiModel,
+      onSave = { enabled, key, model ->
+        onUpdateOnlineAiConfig(enabled, key, model)
+        showOnlineAiDialog = false
+      },
+      onDismiss = { showOnlineAiDialog = false },
+    )
+  }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OnlineAiConfigDialog(
+  enabled: Boolean,
+  offlineMode: Boolean,
+  initialApiKey: String,
+  initialModel: String,
+  onSave: (Boolean, String, String) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var isEnabled by remember(enabled) { mutableStateOf(enabled) }
+  var apiKey by remember(initialApiKey) { mutableStateOf(initialApiKey) }
+  var model by remember(initialModel) { mutableStateOf(initialModel.ifBlank { "gemini-2.5-flash" }) }
+  val palette = LocalIntegrityColors.current
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Optional Online AI Boost (OFF by Default)") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+          text = "Offline Neural AI works with zero keys. Turn this ON only if you want optional cloud Gemini responses & custom multi-file App Builder generation. Uses pure HTTPS with zero Firebase so GitHub APK builds stay 100% clean.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (offlineMode) {
+          Surface(
+            color = palette.warnContainer.copy(alpha = 0.4f),
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, palette.warn),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Text(
+              text = "App Offline Mode is currently ON — outbound Online AI calls stay blocked until Offline Mode is turned off.",
+              style = MaterialTheme.typography.labelSmall,
+              color = palette.warn,
+              modifier = Modifier.padding(10.dp),
+            )
+          }
+        }
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable { isEnabled = !isEnabled },
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text("Enable Online AI Boost", style = MaterialTheme.typography.titleSmall)
+            Text(
+              text = if (isEnabled) "ON — uses your key below (falls back offline on error)" else "OFF — 100% Offline Neural Brain only",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Switch(
+            checked = isEnabled,
+            onCheckedChange = { isEnabled = it },
+            modifier = Modifier.testTag("online_ai_switch"),
+          )
+        }
+        OutlinedTextField(
+          value = apiKey,
+          onValueChange = { apiKey = it },
+          label = { Text("Gemini API Key (Stored Locally)") },
+          placeholder = { Text("AIza...") },
+          singleLine = true,
+          visualTransformation = PasswordVisualTransformation(),
+          modifier = Modifier.fillMaxWidth().testTag("online_ai_key_input"),
+        )
+        Text("Model:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          listOf("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash").forEach { m ->
+            FilterChip(
+              selected = model == m,
+              onClick = { model = m },
+              label = { Text(m, style = MaterialTheme.typography.labelSmall) },
+            )
+          }
+        }
+      }
+    },
+    confirmButton = {
+      GuardButton(
+        onClick = { onSave(isEnabled, apiKey, model) },
+        modifier = Modifier.testTag("online_ai_save_button"),
+      ) {
+        ButtonLabel("Save")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) {
+        Text("Cancel")
+      }
+    },
+  )
+}
+
+@Composable
+private fun TrainBrainDialog(
+  stats: com.example.core.ai.OfflineBrainStats?,
+  onTrain: (String, String) -> Unit,
+  onClearCustom: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  var topicTitle by remember { mutableStateOf("") }
+  var rawBody by remember { mutableStateOf("") }
+  val palette = LocalIntegrityColors.current
+
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text("Local Neural Brain & Training") },
+    text = {
+      Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (stats != null) {
+          Surface(
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, palette.cardBorder),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+              Text(
+                text = "Architecture: ${stats.embeddingDims}-dim Subword Vector + BM25 + Softmax + Trigram LM",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+              )
+              Text(
+                text = "• Indexed chunks: ${stats.totalKnowledgeChunks} (${stats.userTrainedChunks} custom trained)",
+                style = MaterialTheme.typography.bodySmall,
+              )
+              Text(
+                text = "• Vocabulary: ${stats.vocabularySize} terms • Trigram states: ${stats.trigramStates}",
+                style = MaterialTheme.typography.bodySmall,
+              )
+              Text(
+                text = "• Last run: ${stats.lastIntentLabel} (${stats.lastLatencyMs}ms)",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+          }
+        }
+        Text(
+          text = "Teach this offline AI your own guides, commands, notes, or code snippets. Everything is vectorized & stored strictly inside filesDir/offline_ai/.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+          value = topicTitle,
+          onValueChange = { topicTitle = it },
+          label = { Text("Topic / Title") },
+          placeholder = { Text("e.g. My ReVanced Patches") },
+          singleLine = true,
+          modifier = Modifier.fillMaxWidth().testTag("ai_train_title_input"),
+        )
+        OutlinedTextField(
+          value = rawBody,
+          onValueChange = { rawBody = it },
+          label = { Text("Knowledge Content (min 12 chars)") },
+          placeholder = { Text("Paste documentation, formulas, shell scripts, or personal notes…") },
+          minLines = 3,
+          maxLines = 6,
+          modifier = Modifier.fillMaxWidth().testTag("ai_train_body_input"),
+        )
+        if ((stats?.userTrainedChunks ?: 0) > 0) {
+          GuardOutlinedButton(
+            onClick = onClearCustom,
+            modifier = Modifier.fillMaxWidth().testTag("ai_clear_training_button"),
+          ) {
+            Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            ButtonLabel("Clear Custom Training (${stats?.userTrainedChunks ?: 0})")
+          }
+        }
+      }
+    },
+    confirmButton = {
+      GuardButton(
+        onClick = {
+          onTrain(topicTitle, rawBody)
+          topicTitle = ""
+          rawBody = ""
+        },
+        enabled = rawBody.trim().length >= 12,
+        modifier = Modifier.testTag("ai_train_submit_button"),
+      ) {
+        ButtonLabel("Train & Embed")
+      }
+    },
+    dismissButton = {
+      TextButton(onClick = onDismiss) {
+        Text("Close")
+      }
+    },
+  )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AiMessageBubble(
   message: AiMessageEntity,
@@ -569,9 +948,22 @@ private fun AiMessageBubble(
   onRegenerate: () -> Unit,
   onSaveImage: (String) -> Unit,
   onShareImage: (String) -> Unit,
+  onSaveBuildZip: (String, String) -> Unit = { _, _ -> },
+  onShareBuildZip: (File, String) -> Unit = { _, _ -> },
+  onAuditBuildZip: (File) -> Unit = {},
 ) {
   val palette = LocalIntegrityColors.current
   val isUser = message.role == "user"
+  val buildInfo = remember(message.attachmentSummary) {
+    val raw = message.attachmentSummary
+    if (raw != null && raw.startsWith("BUILD_ZIP::")) {
+      val parts = raw.split("::")
+      val zipPath = parts.getOrNull(1).orEmpty()
+      val appName = parts.getOrNull(2).orEmpty().ifBlank { "GeneratedApp" }
+      val fileCount = parts.getOrNull(3)?.toIntOrNull() ?: 0
+      Triple(zipPath, appName, fileCount)
+    } else null
+  }
 
   Row(
     horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
@@ -592,7 +984,7 @@ private fun AiMessageBubble(
       modifier = Modifier.widthIn(max = 580.dp),
     ) {
       Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (!message.attachmentSummary.isNullOrBlank()) {
+        if (!message.attachmentSummary.isNullOrBlank() && buildInfo == null) {
           Surface(
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             shape = RoundedCornerShape(6.dp),
@@ -633,6 +1025,60 @@ private fun AiMessageBubble(
           style = MaterialTheme.typography.bodyMedium,
           color = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onBackground,
         )
+
+        if (buildInfo != null) {
+          val (zipPath, appName, fileCount) = buildInfo
+          val zipFile = File(zipPath)
+          if (zipFile.exists()) {
+            Surface(
+              color = palette.pass.copy(alpha = 0.08f),
+              shape = RoundedCornerShape(12.dp),
+              border = BorderStroke(1.dp, palette.pass.copy(alpha = 0.4f)),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                  Icon(Icons.Filled.FolderZip, contentDescription = null, tint = palette.pass, modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text(
+                    text = "$appName • Full Gradle Project ($fileCount files)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = palette.pass,
+                  )
+                }
+                FlowRow(
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  GuardButton(
+                    onClick = { onSaveBuildZip(zipPath, appName) },
+                    modifier = Modifier.testTag("ai_save_build_zip_button"),
+                  ) {
+                    Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    ButtonLabel("Save .zip")
+                  }
+                  GuardOutlinedButton(
+                    onClick = { onShareBuildZip(zipFile, appName) },
+                    modifier = Modifier.testTag("ai_share_build_zip_button"),
+                  ) {
+                    Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    ButtonLabel("Share .zip")
+                  }
+                  GuardOutlinedButton(
+                    onClick = { onAuditBuildZip(zipFile) },
+                    modifier = Modifier.testTag("ai_audit_build_zip_button"),
+                  ) {
+                    Icon(Icons.Filled.Build, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    ButtonLabel("ZIP → APK Kit")
+                  }
+                }
+              }
+            }
+          }
+        }
 
         if (!isUser) {
           Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {

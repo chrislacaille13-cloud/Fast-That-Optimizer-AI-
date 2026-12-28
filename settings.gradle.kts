@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Fast-Test Optimizer (AI)"
+rootProject.name = "DeviceGuard VM + AI"
 
 include(":app")

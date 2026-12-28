@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.core.benchmark.BenchmarkResult
 import com.example.core.benchmark.PerformanceBenchmarkEngine
+import com.example.core.optimizer.DisplayHardwareInfo
 import com.example.core.optimizer.OptimizerActionReceipt
 import com.example.core.optimizer.OptimizerEngine
 import com.example.core.optimizer.OptimizerProfile
@@ -26,6 +27,7 @@ data class OptimizerUiState(
   val optimizeProgress: Float = 0f,
   val optimizeStatus: String = "",
   val lastReceipt: OptimizerActionReceipt? = null,
+  val hardwareInfo: DisplayHardwareInfo? = null,
   val isBenchmarking: Boolean = false,
   val benchmarkProgress: Float = 0f,
   val benchmarkStatus: String = "",
@@ -52,9 +54,19 @@ class OptimizerViewModel(
   private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
   val messages: SharedFlow<String> = _messages.asSharedFlow()
 
+  init {
+    refreshHardwareSnapshot()
+  }
+
+  fun refreshHardwareSnapshot() {
+    val hw = optimizerEngine.readHardwareSnapshot()
+    _uiState.update { it.copy(hardwareInfo = hw) }
+  }
+
   fun setPerformanceMode(mode: PerformanceMode) {
     viewModelScope.launch {
       preferencesRepository.setPerformanceMode(mode)
+      refreshHardwareSnapshot()
       _messages.tryEmit("Mode switched to ${mode.label}")
     }
   }
@@ -62,7 +74,52 @@ class OptimizerViewModel(
   fun setPreferMaxRefreshRate(enabled: Boolean) {
     viewModelScope.launch {
       preferencesRepository.setPreferMaxRefreshRate(enabled)
-      _messages.tryEmit(if (enabled) "Max refresh rate requested (up to 120Hz/144Hz)" else "Standard refresh rate restored")
+      refreshHardwareSnapshot()
+      _messages.tryEmit(if (enabled) "Max refresh rate requested (up to 144Hz)" else "Standard refresh rate restored")
+    }
+  }
+
+  fun setTargetRefreshRateCapHz(hz: Int) {
+    viewModelScope.launch {
+      preferencesRepository.setTargetRefreshRateCapHz(hz)
+      refreshHardwareSnapshot()
+      _messages.tryEmit(if (hz == 0) "Refresh cap set to Auto Max Hz" else "Target display refresh locked near ${hz}Hz")
+    }
+  }
+
+  fun setSustainedPerformanceMode(enabled: Boolean) {
+    viewModelScope.launch {
+      preferencesRepository.setSustainedPerformanceMode(enabled)
+      _messages.tryEmit(
+        if (enabled) "Sustained Performance Mode ON (stabilizes CPU/GPU clocks)"
+        else "Sustained Performance Mode OFF"
+      )
+    }
+  }
+
+  fun setReduceMotionEffects(enabled: Boolean) {
+    viewModelScope.launch {
+      preferencesRepository.setReduceMotionEffects(enabled)
+      _messages.tryEmit(
+        if (enabled) "Lean GPU Mode ON — decorative glows & heavy animations skipped"
+        else "Full UI animations restored"
+      )
+    }
+  }
+
+  fun setTrimMemoryOnOptimize(enabled: Boolean) {
+    viewModelScope.launch {
+      preferencesRepository.setTrimMemoryOnOptimize(enabled)
+    }
+  }
+
+  fun setAutoThermalGuard(enabled: Boolean) {
+    viewModelScope.launch {
+      preferencesRepository.setAutoThermalGuard(enabled)
+      _messages.tryEmit(
+        if (enabled) "Thermal Guard ON — auto-caps Hz if battery heats above 41°C"
+        else "Thermal Guard OFF"
+      )
     }
   }
 
@@ -75,6 +132,7 @@ class OptimizerViewModel(
   fun runOptimization(profile: OptimizerProfile, onCompleteRefreshCare: () -> Unit = {}) {
     if (_uiState.value.isOptimizing) return
     viewModelScope.launch {
+      val settings = preferencesRepository.userSettings.first()
       _uiState.update {
         it.copy(
           isOptimizing = true,
@@ -86,7 +144,10 @@ class OptimizerViewModel(
         preferencesRepository.setPerformanceMode(mode)
       }
       runCatching {
-        optimizerEngine.runOptimization(profile) { progress, status ->
+        optimizerEngine.runOptimization(
+          profile = profile,
+          trimImageMemory = settings.trimMemoryOnOptimize,
+        ) { progress, status ->
           _uiState.update { it.copy(optimizeProgress = progress, optimizeStatus = status) }
         }
       }.onSuccess { receipt ->
@@ -97,6 +158,7 @@ class OptimizerViewModel(
             optimizeProgress = 1f,
             optimizeStatus = "Done in ${receipt.durationMs}ms",
             lastReceipt = receipt,
+            hardwareInfo = optimizerEngine.readHardwareSnapshot(),
           )
         }
         onCompleteRefreshCare()
@@ -133,6 +195,7 @@ class OptimizerViewModel(
             benchmarkProgress = 1f,
             benchmarkStatus = "",
             lastBenchmark = result,
+            hardwareInfo = optimizerEngine.readHardwareSnapshot(),
           )
         }
         _messages.tryEmit(
@@ -149,6 +212,13 @@ class OptimizerViewModel(
   fun runGamingPingTest() {
     if (_uiState.value.isPinging) return
     viewModelScope.launch {
+      if (preferencesRepository.userSettings.first().offlineMode) {
+        _uiState.update {
+          it.copy(isPinging = false, pingMs = null, pingFailed = true)
+        }
+        _messages.tryEmit("Offline Mode is ON — ping test blocked. Turn off Offline Mode to test latency.")
+        return@launch
+      }
       _uiState.update { it.copy(isPinging = true, pingFailed = false) }
       val ping = benchmarkEngine.measureGamingPingMs()
       _uiState.update {

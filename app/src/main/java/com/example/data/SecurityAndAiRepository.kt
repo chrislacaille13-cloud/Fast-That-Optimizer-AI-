@@ -92,11 +92,11 @@ class SecurityAndAiRepository(private val dao: DeviceGuardDao) {
     val conv = dao.getAiConversationById(conversationId)
     val msgs = dao.getMessagesForConversation(conversationId)
     return buildString {
-      appendLine("# ${conv?.title ?: "Fast-Test Optimizer (AI) Private AI Chat"}")
+      appendLine("# ${conv?.title ?: "DeviceGuard VM + AI Private AI Chat"}")
       appendLine("Mode: ${conv?.mode ?: "Chat"} • Stored privately on-device")
       appendLine()
       msgs.forEach { msg ->
-        val speaker = if (msg.role == "user") "You" else "Fast-Test Optimizer (AI) AI"
+        val speaker = if (msg.role == "user") "You" else "DeviceGuard AI"
         appendLine("## $speaker")
         if (!msg.attachmentSummary.isNullOrBlank()) {
           appendLine("> Attached context: ${msg.attachmentSummary}")

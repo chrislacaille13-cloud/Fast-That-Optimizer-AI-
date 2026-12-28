@@ -5,6 +5,10 @@ import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
 import com.example.BuildConfig
+import com.example.data.BackgroundStyle
+import com.example.data.CardBorderStyle
+import com.example.data.CornerRadiusStyle
+import com.example.data.FontScalePreset
 import com.example.data.PerformanceMode
 import com.example.data.ScanDepth
 import com.example.data.ThemeMode
@@ -72,7 +76,9 @@ class LocalBackupManager(
     private const val MAX_FOLDER_FILES = 350
     private const val MAX_SINGLE_FILE_BYTES = 25L * 1024L * 1024L // 25 MB per file cap
     private const val MAX_TOTAL_FOLDER_BYTES = 250L * 1024L * 1024L // 250 MB ZIP safety cap
-    private const val APP_SNAPSHOT_ENTRY = "fast_test_optimizer_app_backup.json"
+    private const val APP_SNAPSHOT_ENTRY = "deviceguard_vm_ai_app_backup.json"
+    private const val LEGACY_PULSECORE_ENTRY = "pulsecore_studio_app_backup.json"
+    private const val LEGACY_APP_SNAPSHOT_ENTRY = "fast_test_optimizer_app_backup.json"
     private const val MANIFEST_ENTRY = "backup_manifest.json"
   }
 
@@ -93,7 +99,7 @@ class LocalBackupManager(
       fun buildJson(): String {
         val root = JSONObject().apply {
           put("formatVersion", BACKUP_FORMAT_VERSION)
-          put("appName", "Fast-Test Optimizer (AI)")
+          put("appName", "DeviceGuard VM + AI")
           put("appVersion", BuildConfig.VERSION_NAME)
           put("createdAtMillis", System.currentTimeMillis())
           put("deviceLabel", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
@@ -160,7 +166,7 @@ class LocalBackupManager(
         val bundle = buildAppBackupBundle(forCloud = false)
         val dir = File(context.cacheDir, "shared_backups").apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val file = File(dir, "FastTestOptimizer_Backup_$stamp.zip")
+        val file = File(dir, "DeviceGuard_VM_AI_Backup_$stamp.zip")
         ZipOutputStream(BufferedOutputStream(FileOutputStream(file))).use { zos ->
           writeAppSnapshotEntries(zos, bundle)
         }
@@ -173,7 +179,7 @@ class LocalBackupManager(
     val manifest = JSONObject().apply {
       put("formatVersion", BACKUP_FORMAT_VERSION)
       put("type", "APP_FULL_BACKUP")
-      put("appName", "Fast-Test Optimizer (AI)")
+      put("appName", "DeviceGuard VM + AI")
       put("appVersion", BuildConfig.VERSION_NAME)
       put("createdAtMillis", System.currentTimeMillis())
       put("deviceLabel", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
@@ -183,7 +189,7 @@ class LocalBackupManager(
       put("chatCount", bundle.chatCount)
       put("checklistCount", bundle.checklistCount)
       put("sizeBytes", bundle.sizeBytes)
-      put("note", "Restore inside Fast-Test Optimizer (AI) -> Account & Backup.")
+      put("note", "Restore inside DeviceGuard VM + AI -> Local Backup.")
     }.toString(2).toByteArray(Charsets.UTF_8)
 
     zos.putNextEntry(ZipEntry(MANIFEST_ENTRY))
@@ -208,7 +214,7 @@ class LocalBackupManager(
 
         val dir = File(context.cacheDir, "shared_backups").apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val zipFile = File(dir, "FastTestOptimizer_PhoneFolder_$stamp.zip")
+        val zipFile = File(dir, "DeviceGuard_VM_AI_PhoneFolder_$stamp.zip")
 
         var fileCount = 0
         var totalBytes = 0L
@@ -295,7 +301,7 @@ class LocalBackupManager(
           val manifestJson = JSONObject().apply {
             put("formatVersion", BACKUP_FORMAT_VERSION)
             put("type", "PHONE_FOLDER_AND_APP_BACKUP")
-            put("appName", "Fast-Test Optimizer (AI)")
+            put("appName", "DeviceGuard VM + AI")
             put("folderName", rootName)
             put("createdAtMillis", System.currentTimeMillis())
             put("deviceLabel", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
@@ -305,7 +311,7 @@ class LocalBackupManager(
             put("files", entriesManifest)
             put(
               "androidSandboxNotice",
-              "Standard Android blocks non-root apps from reading other apps' private /data/data storage or OS system images. This archive backs up your selected phone folder plus complete Fast-Test Optimizer (AI) data."
+              "Standard Android blocks non-root apps from reading other apps' private /data/data storage or OS system images. This archive backs up your selected phone folder plus complete DeviceGuard VM + AI data."
             )
           }.toString(2).toByteArray(Charsets.UTF_8)
 
@@ -375,7 +381,12 @@ class LocalBackupManager(
               val name = entry.name
               if (!entry.isDirectory && !name.contains("..")) {
                 when {
-                  name == APP_SNAPSHOT_ENTRY || name == "app_backup/$APP_SNAPSHOT_ENTRY" -> {
+                  name == APP_SNAPSHOT_ENTRY ||
+                    name == "app_backup/$APP_SNAPSHOT_ENTRY" ||
+                    name == LEGACY_PULSECORE_ENTRY ||
+                    name == "app_backup/$LEGACY_PULSECORE_ENTRY" ||
+                    name == LEGACY_APP_SNAPSHOT_ENTRY ||
+                    name == "app_backup/$LEGACY_APP_SNAPSHOT_ENTRY" -> {
                     snapshotJson = readBoundedString(zis, 10 * 1024 * 1024)
                   }
                   name == MANIFEST_ENTRY -> {
@@ -392,8 +403,24 @@ class LocalBackupManager(
         }
 
         val payload = snapshotJson
-          ?: throw IllegalStateException("No Fast-Test Optimizer (AI) backup snapshot found inside this ZIP.")
+          ?: throw IllegalStateException("No DeviceGuard VM + AI backup snapshot found inside this ZIP.")
         restoreFromJsonPayload(payload, expectedChecksum)
+      }
+    }
+
+  suspend fun restoreFromCloudEnvelopeOrRaw(rawJson: String): Result<RestoreSummary> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        val trimmed = rawJson.trim()
+        if (trimmed.isEmpty()) throw IllegalStateException("Cloud backup payload is empty.")
+        val obj = JSONObject(trimmed)
+        if (obj.has("payloadJson")) {
+          val inner = obj.optString("payloadJson")
+          val expected = obj.optString("checksumSha256").ifBlank { null }
+          restoreFromJsonPayload(inner, expected)
+        } else {
+          restoreFromJsonPayload(trimmed, null)
+        }
       }
     }
 
@@ -465,6 +492,16 @@ class LocalBackupManager(
   private fun settingsToJson(s: UserSettings): JSONObject = JSONObject().apply {
     put("themeMode", s.themeMode.name)
     put("customAccentArgb", s.customAccentArgb ?: JSONObject.NULL)
+    put("customSecondaryArgb", s.customSecondaryArgb ?: JSONObject.NULL)
+    put("customBackgroundArgb", s.customBackgroundArgb ?: JSONObject.NULL)
+    put("customSurfaceArgb", s.customSurfaceArgb ?: JSONObject.NULL)
+    put("customGradientEndArgb", s.customGradientEndArgb ?: JSONObject.NULL)
+    put("backgroundStyle", s.backgroundStyle.name)
+    put("cornerRadiusStyle", s.cornerRadiusStyle.name)
+    put("cardBorderStyle", s.cardBorderStyle.name)
+    put("surfaceOpacity", s.surfaceOpacity.toDouble())
+    put("fontScalePreset", s.fontScalePreset.name)
+    put("useMonospaceHeaders", s.useMonospaceHeaders)
     put("autoScanOnLaunch", s.autoScanOnLaunch)
     put("scanDepth", s.scanDepth.name)
     put("autoRescanPrompt", s.autoRescanPrompt)
@@ -472,6 +509,11 @@ class LocalBackupManager(
     put("historyRetentionLimit", s.historyRetentionLimit)
     put("performanceMode", s.performanceMode.name)
     put("preferMaxRefreshRate", s.preferMaxRefreshRate)
+    put("targetRefreshRateCapHz", s.targetRefreshRateCapHz)
+    put("sustainedPerformanceMode", s.sustainedPerformanceMode)
+    put("reduceMotionEffects", s.reduceMotionEffects)
+    put("trimMemoryOnOptimize", s.trimMemoryOnOptimize)
+    put("autoThermalGuard", s.autoThermalGuard)
     put("keepScreenAwakeInGaming", s.keepScreenAwakeInGaming)
     put("bestBenchmarkScore", s.bestBenchmarkScore)
     put("lastOptimizedAtMillis", s.lastOptimizedAtMillis)
@@ -484,6 +526,28 @@ class LocalBackupManager(
     if (s.has("customAccentArgb") && !s.isNull("customAccentArgb")) {
       preferencesRepository.setCustomAccent(s.optLong("customAccentArgb"))
     }
+    if (s.has("customSecondaryArgb") && !s.isNull("customSecondaryArgb")) {
+      preferencesRepository.setCustomSecondary(s.optLong("customSecondaryArgb"))
+    }
+    if (s.has("customBackgroundArgb") && !s.isNull("customBackgroundArgb")) {
+      preferencesRepository.setCustomBackground(s.optLong("customBackgroundArgb"))
+    }
+    if (s.has("customSurfaceArgb") && !s.isNull("customSurfaceArgb")) {
+      preferencesRepository.setCustomSurface(s.optLong("customSurfaceArgb"))
+    }
+    if (s.has("customGradientEndArgb") && !s.isNull("customGradientEndArgb")) {
+      preferencesRepository.setCustomGradientEnd(s.optLong("customGradientEndArgb"))
+    }
+    runCatching { BackgroundStyle.valueOf(s.optString("backgroundStyle")) }.getOrNull()
+      ?.let { preferencesRepository.setBackgroundStyle(it) }
+    runCatching { CornerRadiusStyle.valueOf(s.optString("cornerRadiusStyle")) }.getOrNull()
+      ?.let { preferencesRepository.setCornerRadiusStyle(it) }
+    runCatching { CardBorderStyle.valueOf(s.optString("cardBorderStyle")) }.getOrNull()
+      ?.let { preferencesRepository.setCardBorderStyle(it) }
+    if (s.has("surfaceOpacity")) preferencesRepository.setSurfaceOpacity(s.optDouble("surfaceOpacity", 1.0).toFloat())
+    runCatching { FontScalePreset.valueOf(s.optString("fontScalePreset")) }.getOrNull()
+      ?.let { preferencesRepository.setFontScalePreset(it) }
+    if (s.has("useMonospaceHeaders")) preferencesRepository.setUseMonospaceHeaders(s.optBoolean("useMonospaceHeaders"))
     if (s.has("autoScanOnLaunch")) preferencesRepository.setAutoScanOnLaunch(s.optBoolean("autoScanOnLaunch"))
     runCatching { ScanDepth.valueOf(s.optString("scanDepth")) }.getOrNull()
       ?.let { preferencesRepository.setScanDepth(it) }
@@ -493,6 +557,11 @@ class LocalBackupManager(
     runCatching { PerformanceMode.valueOf(s.optString("performanceMode")) }.getOrNull()
       ?.let { preferencesRepository.setPerformanceMode(it) }
     if (s.has("preferMaxRefreshRate")) preferencesRepository.setPreferMaxRefreshRate(s.optBoolean("preferMaxRefreshRate"))
+    if (s.has("targetRefreshRateCapHz")) preferencesRepository.setTargetRefreshRateCapHz(s.optInt("targetRefreshRateCapHz", 0))
+    if (s.has("sustainedPerformanceMode")) preferencesRepository.setSustainedPerformanceMode(s.optBoolean("sustainedPerformanceMode"))
+    if (s.has("reduceMotionEffects")) preferencesRepository.setReduceMotionEffects(s.optBoolean("reduceMotionEffects"))
+    if (s.has("trimMemoryOnOptimize")) preferencesRepository.setTrimMemoryOnOptimize(s.optBoolean("trimMemoryOnOptimize"))
+    if (s.has("autoThermalGuard")) preferencesRepository.setAutoThermalGuard(s.optBoolean("autoThermalGuard"))
     if (s.has("keepScreenAwakeInGaming")) preferencesRepository.setKeepScreenAwakeInGaming(s.optBoolean("keepScreenAwakeInGaming"))
     val bestScore = s.optInt("bestBenchmarkScore", 0)
     if (bestScore > 0) preferencesRepository.recordBenchmarkBest(bestScore)

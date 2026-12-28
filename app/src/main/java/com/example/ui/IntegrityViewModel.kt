@@ -17,12 +17,18 @@ import com.example.core.model.ScanProgress
 import com.example.core.scanner.IntegrityScannerEngine
 import com.example.core.scanner.OemPlaybookProvider
 import com.example.core.scanner.RemediationExecutor
+import com.example.data.BackgroundStyle
+import com.example.data.CardBorderStyle
+import com.example.data.CornerRadiusStyle
 import com.example.data.DeviceGuardRepository
+import com.example.data.FontScalePreset
 import com.example.data.SavedScanSummary
 import com.example.data.ScanDepth
 import com.example.data.ThemeMode
 import com.example.data.UserPreferencesRepository
 import com.example.data.UserSettings
+import com.example.ui.theme.FullThemePreset
+import com.example.ui.theme.toArgbLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -162,8 +168,14 @@ class IntegrityViewModel(
   }
 
   fun openExternalUrl(url: String) {
-    if (!remediationExecutor.openExternalUrl(url)) {
-      _messages.tryEmit("No browser available to open link.")
+    viewModelScope.launch {
+      if (preferencesRepository.userSettings.first().offlineMode) {
+        _messages.tryEmit("Offline Mode is ON — turn it off to open external links.")
+        return@launch
+      }
+      if (!remediationExecutor.openExternalUrl(url)) {
+        _messages.tryEmit("No browser available to open link.")
+      }
     }
   }
 
@@ -386,13 +398,87 @@ class IntegrityViewModel(
     }
   }
 
-  // Settings Mutations
+  // Settings & Theme Studio Mutations
   fun setThemeMode(mode: ThemeMode) {
     viewModelScope.launch { preferencesRepository.setThemeMode(mode) }
   }
 
   fun setCustomAccentArgb(argb: Long?) {
     viewModelScope.launch { preferencesRepository.setCustomAccent(argb) }
+  }
+
+  fun setCustomSecondaryArgb(argb: Long?) {
+    viewModelScope.launch { preferencesRepository.setCustomSecondary(argb) }
+  }
+
+  fun setCustomBackgroundArgb(argb: Long?) {
+    viewModelScope.launch { preferencesRepository.setCustomBackground(argb) }
+  }
+
+  fun setCustomSurfaceArgb(argb: Long?) {
+    viewModelScope.launch { preferencesRepository.setCustomSurface(argb) }
+  }
+
+  fun setCustomGradientEndArgb(argb: Long?) {
+    viewModelScope.launch { preferencesRepository.setCustomGradientEnd(argb) }
+  }
+
+  fun setBackgroundStyle(style: BackgroundStyle) {
+    viewModelScope.launch { preferencesRepository.setBackgroundStyle(style) }
+  }
+
+  fun setCornerRadiusStyle(style: CornerRadiusStyle) {
+    viewModelScope.launch { preferencesRepository.setCornerRadiusStyle(style) }
+  }
+
+  fun setCardBorderStyle(style: CardBorderStyle) {
+    viewModelScope.launch { preferencesRepository.setCardBorderStyle(style) }
+  }
+
+  fun setSurfaceOpacity(opacity: Float) {
+    viewModelScope.launch { preferencesRepository.setSurfaceOpacity(opacity) }
+  }
+
+  fun setFontScalePreset(preset: FontScalePreset) {
+    viewModelScope.launch { preferencesRepository.setFontScalePreset(preset) }
+  }
+
+  fun setUseMonospaceHeaders(enabled: Boolean) {
+    viewModelScope.launch { preferencesRepository.setUseMonospaceHeaders(enabled) }
+  }
+
+  fun applyThemePreset(preset: FullThemePreset) {
+    viewModelScope.launch {
+      preferencesRepository.applyFullThemePreset(
+        mode = preset.mode,
+        accentArgb = preset.accent.toArgbLong(),
+        secondaryArgb = preset.secondary.toArgbLong(),
+        backgroundArgb = preset.background.toArgbLong(),
+        surfaceArgb = preset.surface.toArgbLong(),
+        gradientEndArgb = preset.gradientEnd.toArgbLong(),
+        backgroundStyle = preset.backgroundStyle,
+        cornerStyle = preset.cornerStyle,
+        borderStyle = preset.borderStyle,
+      )
+      _messages.tryEmit("Applied theme: ${preset.name}")
+    }
+  }
+
+  fun resetAllThemeSettings() {
+    viewModelScope.launch {
+      preferencesRepository.resetAllThemeSettings()
+      _messages.tryEmit("Theme reset to default Obsidian Emerald.")
+    }
+  }
+
+  fun setOfflineMode(enabled: Boolean) {
+    viewModelScope.launch {
+      preferencesRepository.setOfflineMode(enabled)
+      _messages.tryEmit(
+        if (enabled) "Offline Mode ON — all app network calls are blocked."
+        else "Offline Mode OFF — app network features restored."
+      )
+    }
   }
 
   fun setAutoScanOnLaunch(enabled: Boolean) {
@@ -415,6 +501,22 @@ class IntegrityViewModel(
     viewModelScope.launch {
       preferencesRepository.setHistoryRetentionLimit(limit)
       enforceRetentionLimit(limit)
+    }
+  }
+
+  fun setOnboardingCompleted(completed: Boolean) {
+    viewModelScope.launch {
+      preferencesRepository.setOnboardingCompleted(completed)
+    }
+  }
+
+  fun setOnlineAiConfig(enabled: Boolean, apiKey: String, model: String) {
+    viewModelScope.launch {
+      preferencesRepository.setOnlineAiConfig(enabled = enabled, apiKey = apiKey, model = model)
+      _messages.tryEmit(
+        if (enabled) "Online AI boost enabled ($model)"
+        else "Online AI turned OFF (Offline Neural Engine active)"
+      )
     }
   }
 

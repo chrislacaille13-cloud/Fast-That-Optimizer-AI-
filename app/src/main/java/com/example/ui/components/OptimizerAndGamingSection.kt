@@ -7,10 +7,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,10 +32,13 @@ import androidx.compose.material.icons.filled.NetworkPing
 import androidx.compose.material.icons.filled.RocketLaunch
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -57,13 +63,21 @@ import com.example.data.PerformanceMode
 import com.example.data.UserSettings
 import com.example.ui.OptimizerUiState
 import com.example.ui.theme.LocalIntegrityColors
+import java.util.Locale
+import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OptimizerAndGamingSection(
   settings: UserSettings,
   optState: OptimizerUiState,
   onSelectPerformanceMode: (PerformanceMode) -> Unit,
   onToggleMaxRefresh: (Boolean) -> Unit,
+  onSelectRefreshCapHz: (Int) -> Unit = {},
+  onToggleSustainedPerformance: (Boolean) -> Unit = {},
+  onToggleReduceMotion: (Boolean) -> Unit = {},
+  onToggleTrimMemory: (Boolean) -> Unit = {},
+  onToggleThermalGuard: (Boolean) -> Unit = {},
   onToggleKeepAwake: (Boolean) -> Unit,
   onRunOptimization: (OptimizerProfile) -> Unit,
   onRunPingTest: () -> Unit,
@@ -82,7 +96,7 @@ fun OptimizerAndGamingSection(
     verticalArrangement = Arrangement.spacedBy(12.dp),
     modifier = modifier.fillMaxWidth(),
   ) {
-    // 1. Multi-Profile Optimizer Card
+    // 1. Multi-Profile Smart Optimizer Card
     Surface(
       color = MaterialTheme.colorScheme.surfaceContainer,
       shape = MaterialTheme.shapes.large,
@@ -102,7 +116,7 @@ fun OptimizerAndGamingSection(
           Spacer(modifier = Modifier.width(10.dp))
           Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = "SMART OPTIMIZER",
+              text = "SMART PERFORMANCE OPTIMIZER",
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.primary,
             )
@@ -115,7 +129,7 @@ fun OptimizerAndGamingSection(
           }
         }
 
-        // Scrollable profile chips: Fast, Regular, Gaming Boost, Deep Clean, Battery Saver
+        // Scrollable profile chips: Turbo Clean, Balanced, Esports Boost, Deep Clean, Eco Max
         Row(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           modifier = Modifier
@@ -203,7 +217,7 @@ fun OptimizerAndGamingSection(
           ) {
             Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            ButtonLabel("1-Tap Fast")
+            ButtonLabel("1-Tap Turbo")
           }
         }
 
@@ -213,7 +227,7 @@ fun OptimizerAndGamingSection(
       }
     }
 
-    // 2. Performance & Gaming Mode Card
+    // 2. Pro Performance & Hardware Switchboard Card
     Surface(
       color = MaterialTheme.colorScheme.surfaceContainer,
       shape = MaterialTheme.shapes.large,
@@ -234,12 +248,12 @@ fun OptimizerAndGamingSection(
           Spacer(modifier = Modifier.width(8.dp))
           Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = "GAMING & HOME SPEED MODE",
+              text = "HARDWARE PERFORMANCE SWITCHBOARD",
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.secondary,
             )
             Text(
-              text = settings.performanceMode.label,
+              text = "${settings.performanceMode.label} Mode",
               style = MaterialTheme.typography.titleMedium,
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.onBackground,
@@ -247,15 +261,58 @@ fun OptimizerAndGamingSection(
           }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        // Live Display / CPU / Thermal Telemetry Pill Bar
+        optState.hardwareInfo?.let { hw ->
+          Surface(
+            color = if (hw.isThermalWarm) palette.warnContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+            shape = MaterialTheme.shapes.medium,
+            border = BorderStroke(1.dp, if (hw.isThermalWarm) palette.warn else palette.cardBorder),
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                Icon(Icons.Filled.Speed, contentDescription = null, tint = palette.info, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                  text = "${hw.activeRefreshHz.roundToInt()}Hz • ${hw.cpuFreqLabel}",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = MaterialTheme.colorScheme.onBackground,
+                )
+              }
+              Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                  Icons.Filled.Thermostat,
+                  contentDescription = null,
+                  tint = if (hw.isThermalWarm) palette.warn else palette.pass,
+                  modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                  text = "${String.format(Locale.US, "%.1f", hw.batteryTempC)}°C (${hw.thermalLabel})",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = if (hw.isThermalWarm) palette.warn else palette.pass,
+                )
+              }
+            }
+          }
+        }
+
+        // 4 Performance Modes
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
           PerformanceMode.entries.forEach { mode ->
             FilterChip(
               selected = settings.performanceMode == mode,
               onClick = { onSelectPerformanceMode(mode) },
               label = { Text(mode.label, style = MaterialTheme.typography.labelSmall) },
-              modifier = Modifier
-                .weight(1f)
-                .testTag("perf_mode_${mode.name.lowercase()}"),
+              modifier = Modifier.testTag("perf_mode_${mode.name.lowercase()}"),
             )
           }
         }
@@ -266,53 +323,108 @@ fun OptimizerAndGamingSection(
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        // Hardware window toggles
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text("Unlock Max Refresh Rate (90–144Hz)", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground)
-            Text("Requests your display's fastest mode when supported", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-          }
-          Switch(
-            checked = settings.preferMaxRefreshRate,
-            onCheckedChange = onToggleMaxRefresh,
-            modifier = Modifier.testTag("toggle_max_refresh"),
-          )
+        // Exact Refresh Rate Cap Selector
+        val supportedHz = optState.hardwareInfo?.supportedHzList ?: listOf(60, 90, 120)
+        val capChoices = remember(supportedHz) {
+          (listOf(0) + (supportedHz + listOf(60, 90, 120, 144)).filter { it in supportedHz || it == 60 }).distinct().sorted()
         }
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text("Keep Screen Awake in Gaming Mode", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground)
-            Text("Prevents dimming or sleep while monitoring live stats", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-          }
-          Switch(
-            checked = settings.keepScreenAwakeInGaming,
-            onCheckedChange = onToggleKeepAwake,
-            modifier = Modifier.testTag("toggle_keep_awake"),
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text(
+            text = "DISPLAY REFRESH TARGET (SUPPORTED: ${supportedHz.joinToString(" / ") { "${it}Hz" }})",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.secondary,
           )
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+              .fillMaxWidth()
+              .horizontalScroll(rememberScrollState()),
+          ) {
+            capChoices.forEach { cap ->
+              val label = if (cap == 0) "Auto Max" else "${cap}Hz"
+              FilterChip(
+                selected = settings.targetRefreshRateCapHz == cap,
+                onClick = { onSelectRefreshCapHz(cap) },
+                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                modifier = Modifier.testTag("refresh_cap_$cap"),
+              )
+            }
+          }
         }
+
+        HorizontalDivider(color = palette.cardBorder)
+
+        // Real Hardware Switches
+        SwitchRow(
+          title = "Android Sustained Performance Mode",
+          subtitle = "Calls window.setSustainedPerformanceMode (API 24+) to stabilize CPU/GPU clocks & reduce frame-drop spikes",
+          checked = settings.sustainedPerformanceMode,
+          onCheckedChange = onToggleSustainedPerformance,
+          testTag = "toggle_sustained_performance",
+        )
+        SwitchRow(
+          title = "Unlock Max Refresh Rate (90–144Hz)",
+          subtitle = "Requests fastest supported Display.Mode refresh rate for this window",
+          checked = settings.preferMaxRefreshRate,
+          onCheckedChange = onToggleMaxRefresh,
+          testTag = "toggle_max_refresh",
+        )
+        SwitchRow(
+          title = "Auto Thermal Guard (41°C Step-Down)",
+          subtitle = "Protects battery & frame pacing by capping Hz & pausing boost when thermal sensors read warm/throttled",
+          checked = settings.autoThermalGuard,
+          onCheckedChange = onToggleThermalGuard,
+          testTag = "toggle_thermal_guard",
+        )
+        SwitchRow(
+          title = "Lean GPU Visuals (Skip Heavy Glows)",
+          subtitle = "Disables multi-layer Canvas glows & heavy spring overhead so scrolling and navigation hit peak frame pacing",
+          checked = settings.reduceMotionEffects,
+          onCheckedChange = onToggleReduceMotion,
+          testTag = "toggle_reduce_motion",
+        )
+        SwitchRow(
+          title = "Purge Coil Bitmaps & Heap on Optimize",
+          subtitle = "Flushes decoded image pools, disk caches & compacted Dalvik heap every time you run an optimizer profile",
+          checked = settings.trimMemoryOnOptimize,
+          onCheckedChange = onToggleTrimMemory,
+          testTag = "toggle_trim_memory",
+        )
+        SwitchRow(
+          title = "Keep Screen Awake in Esports Pro",
+          subtitle = "Prevents dimming or sleep while monitoring live FPS, CPU clocks & thermals",
+          checked = settings.keepScreenAwakeInGaming,
+          onCheckedChange = onToggleKeepAwake,
+          testTag = "toggle_keep_awake",
+        )
 
         // Live Gaming Ping Test
         Surface(
-          color = MaterialTheme.colorScheme.surfaceContainerHigh,
+          color = if (settings.offlineMode) palette.warnContainer.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surfaceContainerHigh,
           shape = MaterialTheme.shapes.medium,
-          border = BorderStroke(1.dp, palette.cardBorder),
+          border = BorderStroke(1.dp, if (settings.offlineMode) palette.warn.copy(alpha = 0.5f) else palette.cardBorder),
           modifier = Modifier.fillMaxWidth(),
         ) {
           Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
           ) {
-            Icon(Icons.Filled.NetworkPing, contentDescription = null, tint = palette.info, modifier = Modifier.size(20.dp))
+            Icon(
+              imageVector = if (settings.offlineMode) Icons.Filled.WifiOff else Icons.Filled.NetworkPing,
+              contentDescription = null,
+              tint = if (settings.offlineMode) palette.warn else palette.info,
+              modifier = Modifier.size(20.dp),
+            )
             Spacer(modifier = Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
-              Text("Gaming Network Ping", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onBackground)
+              Text(
+                text = if (settings.offlineMode) "Offline Mode Active" else "Gaming Network Ping",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+              )
               Text(
                 text = when {
+                  settings.offlineMode -> "App network access is cut off — ping blocked"
                   optState.isPinging -> "Measuring round-trip latency…"
                   optState.pingFailed -> "Offline or unreachable"
                   optState.pingMs != null -> {
@@ -329,8 +441,18 @@ fun OptimizerAndGamingSection(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
-            GuardOutlinedButton(onClick = onRunPingTest, enabled = !optState.isPinging, modifier = Modifier.testTag("gaming_ping_button")) {
-              ButtonLabel(if (optState.isPinging) "…" else "Ping")
+            GuardOutlinedButton(
+              onClick = if (settings.offlineMode) onOpenWifi else onRunPingTest,
+              enabled = !optState.isPinging,
+              modifier = Modifier.testTag("gaming_ping_button"),
+            ) {
+              ButtonLabel(
+                when {
+                  settings.offlineMode -> "Wi-Fi"
+                  optState.isPinging -> "…"
+                  else -> "Ping"
+                }
+              )
             }
           }
         }
@@ -351,6 +473,35 @@ fun OptimizerAndGamingSection(
         }
       }
     }
+  }
+}
+
+@Composable
+private fun SwitchRow(
+  title: String,
+  subtitle: String,
+  checked: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+  testTag: String,
+) {
+  Row(
+    verticalAlignment = Alignment.CenterVertically,
+    modifier = Modifier
+      .fillMaxWidth()
+      .heightIn(min = 48.dp)
+      .clickable { onCheckedChange(!checked) }
+      .padding(vertical = 2.dp),
+  ) {
+    Column(modifier = Modifier.weight(1f)) {
+      Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground)
+      Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Spacer(modifier = Modifier.width(8.dp))
+    Switch(
+      checked = checked,
+      onCheckedChange = onCheckedChange,
+      modifier = Modifier.testTag(testTag),
+    )
   }
 }
 
@@ -378,9 +529,14 @@ private fun OptimizerReceiptCard(receipt: OptimizerActionReceipt) {
       }
       val deltaPrefix = if (receipt.ramDeltaMb >= 0) "+" else ""
       Text(
-        text = "RAM: ${receipt.ramBeforeMb} MB → ${receipt.ramAfterMb} MB ($deltaPrefix${receipt.ramDeltaMb} MB) • Temp: ${"%.1f".format(receipt.batteryTempC)}°C (${receipt.thermalLabel})",
+        text = "RAM: ${receipt.ramBeforeMb}→${receipt.ramAfterMb} MB ($deltaPrefix${receipt.ramDeltaMb} MB) • JVM Heap: ${"%.1f".format(receipt.dalvikBeforeMb)}→${"%.1f".format(receipt.dalvikAfterMb)} MB",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onBackground,
+      )
+      Text(
+        text = "Display: ${receipt.activeRefreshHz.roundToInt()}Hz • CPU: ${receipt.cpuFreqLabel} • Temp: ${"%.1f".format(receipt.batteryTempC)}°C (${receipt.thermalLabel})",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
       receipt.stepsCompleted.forEach { step ->
         Text("• $step", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -404,11 +560,13 @@ private fun QuickChipTile(
     color = MaterialTheme.colorScheme.surfaceContainerHigh,
     shape = MaterialTheme.shapes.medium,
     border = BorderStroke(1.dp, palette.cardBorder),
-    modifier = modifier.clickable(onClick = onClick),
+    modifier = modifier
+      .heightIn(min = 48.dp)
+      .clickable(onClick = onClick),
   ) {
     Row(
       verticalAlignment = Alignment.CenterVertically,
-      modifier = Modifier.padding(horizontal = 10.dp, vertical = 11.dp),
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
     ) {
       Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
       Spacer(modifier = Modifier.width(6.dp))
