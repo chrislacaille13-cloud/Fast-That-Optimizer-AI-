@@ -1,0 +1,6 @@
+{
+  "name": "Fast-Test Optimizer (AI)",
+  "description": "Fast-Test Optimizer (AI): device integrity & virus audit, smart optimizer, gaming mode, FPS/benchmark lab, ZIP-to-APK kit, private AI Studio, and local/cloud backup.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,151 @@
+<resources>
+    <string name="app_name">Fast-Test Optimizer (AI)</string>
+    <string name="nav_verify">Verify</string>
+    <string name="nav_checks">Checks</string>
+    <string name="nav_restore">Restore</string>
+    <string name="nav_history">History</string>
+
+    <!-- Verify Dashboard -->
+    <string name="verify_tagline">Device Integrity &amp; Root Audit</string>
+    <string name="action_run_scan">Run Deep Scan</string>
+    <string name="action_rescan">Re-Verify Now</string>
+    <string name="action_scanning">Verifying…</string>
+    <string name="action_view_fixes">Fix &amp; Restore</string>
+    <string name="action_view_all_checks">Inspect All Checks</string>
+    <string name="section_pillars">Security Pillars</string>
+    <string name="section_priority_issues">Priority Findings</string>
+    <string name="section_device_profile">Device Profile</string>
+    <string name="verdict_verified">INTEGRITY VERIFIED</string>
+    <string name="verdict_caution">CAUTION ADVISED</string>
+    <string name="verdict_compromised">ROOT OR TAMPER DETECTED</string>
+    <string name="verdict_pending">READY TO VERIFY</string>
+    <string name="verdict_verified_sub">No root binaries, hooks, or critical tampering detected.</string>
+    <string name="verdict_caution_sub">Some security settings or environment signals need review.</string>
+    <string name="verdict_compromised_sub">High-risk root or system modification signals were found.</string>
+    <string name="verdict_pending_sub">Tap Run Deep Scan to inspect root, bootloader, and hardware trust.</string>
+    <string name="no_priority_issues">All critical security checks passed on the latest scan.</string>
+
+    <!-- Checks Screen -->
+    <string name="checks_title">Integrity Checks</string>
+    <string name="checks_subtitle">Live evidence from OS, mounts, keystore, and packages</string>
+    <string name="filter_all">All</string>
+    <string name="filter_failed">Failed</string>
+    <string name="filter_warnings">Warnings</string>
+    <string name="filter_passed">Passed</string>
+    <string name="action_copy_evidence">Copy evidence</string>
+    <string name="action_fix_issue">Fix this issue</string>
+    <string name="copied_evidence">Evidence copied to clipboard</string>
+    <string name="empty_filtered_checks">No checks match this filter.</string>
+
+    <!-- Restore Screen -->
+    <string name="restore_title">Fix &amp; Restore</string>
+    <string name="restore_banner_eyebrow">REMEDIATION CENTER</string>
+    <string name="restore_banner_title">Restore Device Trust</string>
+    <string name="restore_banner_desc">Apply real on-device security fixes immediately, or follow your OEM playbook to unroot and relock firmware.</string>
+    <string name="section_detected_fixes">Recommended Fixes</string>
+    <string name="section_quick_tools">System &amp; App Tools</string>
+    <string name="section_oem_playbook">Stock Restore Playbook</string>
+    <string name="oem_honest_note">Android prevents standard apps from modifying /system, flashing boot images, or relocking the bootloader. Use the tools below for on-device fixes and follow the OEM playbook for full stock recovery.</string>
+    <string name="action_copy_command">Copy command</string>
+    <string name="copied_command">Command copied to clipboard</string>
+    <string name="action_reset_progress">Reset checklist</string>
+    <string name="action_open_settings">Open</string>
+    <string name="action_apply">Run</string>
+    <string name="action_uninstall">Uninstall</string>
+    <string name="settings_unavailable">This setting screen is not available on this device.</string>
+    <string name="cache_cleared">Diagnostic cache cleared.</string>
+    <string name="keystore_reset_ok">Hardware attestation key regenerated and verified.</string>
+    <string name="keystore_reset_fail">Keystore reset failed on this device.</string>
+
+    <!-- History Screen -->
+    <string name="history_title">Audit History</string>
+    <string name="history_subtitle">On-device scan snapshots &amp; integrity trend</string>
+    <string name="section_score_trend">Trust Score Trend</string>
+    <string name="section_past_scans">Saved Audits</string>
+    <string name="action_share_report">Share Report</string>
+    <string name="action_clear_history">Clear All</string>
+    <string name="empty_history_title">No audit history yet</string>
+    <string name="empty_history_desc">Completed integrity scans are stored locally so you can verify fixes before and after remediation.</string>
+    <string name="dialog_clear_title">Clear all scan history?</string>
+    <string name="dialog_clear_body">This removes saved local audit records from this device. Your restore checklist progress will stay intact.</string>
+    <string name="dialog_confirm_clear">Clear All</string>
+    <string name="dialog_cancel">Cancel</string>
+    <string name="dialog_close">Close</string>
+    <string name="rescan_prompt_title">Returned from settings</string>
+    <string name="rescan_prompt_body">Run a fresh scan to verify your changes.</string>
+    <string name="snapshot_title">Audit Snapshot</string>
+
+    <!-- Status Labels -->
+    <string name="status_pass">PASS</string>
+    <string name="status_warn">WARN</string>
+    <string name="status_fail">FAIL</string>
+    <string name="status_info">INFO</string>
+
+    <!-- Accessibility descriptions -->
+    <string name="cd_restore_banner">Microchip and geometric shield alignment illustration</string>
+    <string name="cd_empty_history">Circular radar audit log dial illustration</string>
+    <string name="cd_delete_scan">Delete scan record</string>
+    <string name="cd_expand_check">Toggle check details</string>
+    <string name="cd_open_settings">Open Settings</string>
+    <string name="cd_back">Navigate back</string>
+
+    <!-- Navigation & Device Care -->
+    <string name="nav_care">Care</string>
+    <string name="care_title">Device Care</string>
+    <string name="care_subtitle">Live battery, memory, storage, thermal &amp; privacy telemetry</string>
+    <string name="care_refresh">Refresh</string>
+    <string name="care_battery_section">Battery Health</string>
+    <string name="care_memory_section">Memory (RAM)</string>
+    <string name="care_storage_section">Internal Storage</string>
+    <string name="care_system_section">CPU, Uptime &amp; Thermal</string>
+    <string name="care_network_section">Network &amp; Privacy</string>
+    <string name="care_shortcuts_section">System Care Shortcuts</string>
+    <string name="care_sensors_section">Hardware Sensors</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_subtitle">Personalize theme colors, scanner behavior &amp; data</string>
+    <string name="settings_appearance">Appearance &amp; Theme</string>
+    <string name="settings_theme_mode">Theme Mode</string>
+    <string name="settings_accent_color">Accent Color</string>
+    <string name="settings_custom_color">Custom Color Picker</string>
+    <string name="settings_hex_hint">#00E59B</string>
+    <string name="settings_apply_color">Apply Hex</string>
+    <string name="settings_reset_color">Reset Default</string>
+    <string name="settings_scanner">Scanner Engine</string>
+    <string name="settings_auto_scan">Auto-scan on launch</string>
+    <string name="settings_auto_scan_sub">Run an integrity audit automatically when opening Fast-Test Optimizer (AI)</string>
+    <string name="settings_scan_depth">Scan Profile</string>
+    <string name="settings_rescan_prompt">Re-verify prompt after fixes</string>
+    <string name="settings_rescan_prompt_sub">Show a quick re-scan banner when returning from System Settings</string>
+    <string name="settings_reports">Reports &amp; Local Data</string>
+    <string name="settings_include_specs">Include device specs in reports</string>
+    <string name="settings_include_specs_sub">Add model, build tags, and patch info when sharing audits</string>
+    <string name="settings_retention">Audit History Retention</string>
+    <string name="settings_about">About Fast-Test Optimizer (AI)</string>
+
+    <!-- Apps Manager & microG-RE -->
+    <string name="nav_apps">Apps</string>
+    <string name="nav_lab">Lab</string>
+    <string name="nav_ai">AI Studio</string>
+    <string name="apps_title">App Manager</string>
+    <string name="apps_subtitle">Inspect Installed, Play Store, Built-in &amp; microG-RE apps</string>
+    <string name="apps_search_hint">Search apps or package IDs…</string>
+    <string name="microg_title">microG-RE Hub</string>
+    <string name="microg_subtitle">Open-source GmsCore &amp; ReVanced services diagnostics</string>
+
+    <!-- AI Studio -->
+    <string name="ai_title">AI Studio</string>
+    <string name="ai_subtitle">Private chats, virus analyst, code fixer &amp; image studio</string>
+    <string name="ai_prompt_hint">Ask Fast-Test Optimizer (AI)…</string>
+    <string name="ai_generate">Send</string>
+    <string name="ai_generating">Streaming…</string>
+    <string name="ai_honest_note">Private chat history stays on this phone unless you back it up to your Google account or a ZIP file.</string>
+
+    <!-- Google Sign-In & Backup -->
+    <string name="nav_backup">Backup</string>
+    <string name="auth_subtitle">Optimize speed, audit security, run private AI tools, and back up your data securely with your Google account.</string>
+    <string name="auth_continue_google">Continue with Google</string>
+    <string name="auth_skip_for_now">Skip for now (use without cloud backup)</string>
+    <string name="auth_privacy_note">Google Sign-In is only needed for Google Account cloud backups. All optimizer, security, AI, and local ZIP tools work without signing in.</string>
+</resources>
