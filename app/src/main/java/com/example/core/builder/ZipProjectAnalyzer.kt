@@ -359,7 +359,7 @@ class ZipProjectAnalyzer(private val context: Context) {
       DetectedProjectType.FLUTTER -> """
         #!/usr/bin/env bash
         set -e
-        # Run inside Termux PRoot Ubuntu/Debian VM or Linux workstation
+        # Run in Termux PRoot Ubuntu/Debian or Linux PC (NOT the built-in VM terminal)
         unzip -o "$safeZip" -d ./src_build
         cd ./src_build
         if [ ! -f pubspec.yaml ]; then cd "$(find . -maxdepth 2 -name pubspec.yaml -printf '%h\n' | head -n1)"; fi
@@ -372,7 +372,7 @@ class ZipProjectAnalyzer(private val context: Context) {
       DetectedProjectType.REACT_NATIVE -> """
         #!/usr/bin/env bash
         set -e
-        # Run inside Termux PRoot Ubuntu/Debian VM with Node.js, OpenJDK 17 & Android SDK
+        # Run in Termux PRoot Ubuntu/Debian or Linux PC with Node.js, OpenJDK 17 & Android SDK (NOT the built-in VM terminal)
         unzip -o "$safeZip" -d ./src_build
         cd ./src_build
         if [ ! -f package.json ]; then cd "$(find . -maxdepth 2 -name package.json -printf '%h\n' | head -n1)"; fi
@@ -386,7 +386,7 @@ class ZipProjectAnalyzer(private val context: Context) {
         """
           #!/usr/bin/env bash
           set -e
-          # Termux / Linux PRoot VM On-Phone APK Compiler Script
+          # Run in Termux / PRoot Ubuntu / Linux PC (NOT the built-in VM terminal)
           # Prereqs in Termux/PRoot: pkg install -y openjdk-17 unzip wget gradle
           mkdir -p ./src_build && unzip -o "$safeZip" -d ./src_build
           cd ./src_build

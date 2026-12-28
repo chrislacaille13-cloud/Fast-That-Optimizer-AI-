@@ -1,5 +1,11 @@
 package com.example.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -12,8 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
@@ -22,20 +32,25 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,6 +59,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +70,11 @@ import com.example.core.builder.BuiltApkArtifact
 import com.example.core.builder.ZipProjectAnalysis
 import com.example.ui.theme.LocalIntegrityColors
 import java.util.Locale
+
+private const val GITHUB_CLASSIC_TOKEN_URL =
+  "https://github.com/settings/tokens/new?scopes=repo,workflow&description=DeviceGuard-APK-Builder"
+private const val GITHUB_FINE_GRAINED_TOKEN_URL =
+  "https://github.com/settings/personal-access-tokens/new"
 
 @Composable
 fun ZipApkBuilderCards(
@@ -71,11 +92,32 @@ fun ZipApkBuilderCards(
   onCopyTermuxScript: (String) -> Unit,
 ) {
   val palette = LocalIntegrityColors.current
+  val context = LocalContext.current
   var githubToken by rememberSaveable { mutableStateOf(savedGithubToken) }
   var repoName by rememberSaveable { mutableStateOf("deviceguard-apk-builder") }
   var rememberToken by rememberSaveable { mutableStateOf(true) }
   var showToken by rememberSaveable { mutableStateOf(false) }
   var showTermuxScript by rememberSaveable { mutableStateOf(false) }
+  var showGitHubHelpDialog by rememberSaveable { mutableStateOf(false) }
+
+  val openUrl: (String) -> Unit = { url ->
+    runCatching {
+      val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      context.startActivity(intent)
+    }.onFailure {
+      Toast.makeText(context, "Could not open browser. Link copied instead.", Toast.LENGTH_SHORT).show()
+      val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+      cm?.setPrimaryClip(ClipData.newPlainText("GitHub Token URL", url))
+    }
+  }
+
+  val copyUrl: (String) -> Unit = { url ->
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+    cm?.setPrimaryClip(ClipData.newPlainText("GitHub Token URL", url))
+    Toast.makeText(context, "GitHub token link copied!", Toast.LENGTH_SHORT).show()
+  }
 
   LaunchedEffect(savedGithubToken) {
     if (savedGithubToken.isNotBlank() && githubToken.isEmpty()) {
@@ -111,6 +153,16 @@ fun ZipApkBuilderCards(
               text = "Extract bundled APKs offline or compile raw source directly on GitHub Actions.",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          GuardIconButton(
+            onClick = { showGitHubHelpDialog = true },
+            modifier = Modifier.testTag("zip_github_help_button"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.HelpOutline,
+              contentDescription = "How to set up GitHub APK Builder",
+              tint = MaterialTheme.colorScheme.primary,
             )
           }
         }
@@ -167,6 +219,33 @@ fun ZipApkBuilderCards(
             .fillMaxWidth()
             .testTag("zip_github_token_input"),
         )
+
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          GuardOutlinedButton(
+            onClick = { openUrl(GITHUB_CLASSIC_TOKEN_URL) },
+            modifier = Modifier
+              .weight(1f)
+              .testTag("zip_get_github_token_link"),
+          ) {
+            Icon(Icons.Filled.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            ButtonLabel("Get GitHub Token")
+            Spacer(modifier = Modifier.width(4.dp))
+            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+          }
+          GuardTextButton(
+            onClick = { showGitHubHelpDialog = true },
+            modifier = Modifier.testTag("zip_github_setup_guide_button"),
+          ) {
+            Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            ButtonLabel("Setup Help")
+          }
+        }
 
         OutlinedTextField(
           value = repoName,
@@ -345,6 +424,30 @@ fun ZipApkBuilderCards(
         AnimatedVisibility(visible = showTermuxScript) {
           Column(modifier = Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Surface(
+              color = palette.warnContainer.copy(alpha = 0.55f),
+              shape = RoundedCornerShape(10.dp),
+              border = BorderStroke(1.dp, palette.warn.copy(alpha = 0.45f)),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Row(
+                verticalAlignment = Alignment.Top,
+                modifier = Modifier.padding(10.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.WarningAmber,
+                  contentDescription = null,
+                  tint = palette.warn,
+                  modifier = Modifier.padding(top = 1.dp).size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                  text = "Do NOT paste this script into the built-in VM terminal — tools like pkg, gradle, and keytool only exist inside Termux / PRoot Ubuntu / Linux PC. To build right inside this app, use \"Compile ZIP → APK on GitHub\" above, or run 'zip2apk' inside the built-in VM to inspect & generate build kits.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = palette.onWarnContainer,
+                )
+              }
+            }
+            Surface(
               color = MaterialTheme.colorScheme.surfaceContainerLowest,
               shape = RoundedCornerShape(10.dp),
               border = BorderStroke(1.dp, palette.cardBorder),
@@ -365,11 +468,142 @@ fun ZipApkBuilderCards(
             ) {
               Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(modifier = Modifier.width(6.dp))
-              ButtonLabel("Copy build-apk-local.sh")
+              ButtonLabel("Copy build-apk-local.sh (for Termux / Linux)")
             }
           }
         }
       }
     }
+  }
+
+  if (showGitHubHelpDialog) {
+    GitHubApkBuilderHelpDialog(
+      onOpenClassicToken = { openUrl(GITHUB_CLASSIC_TOKEN_URL) },
+      onOpenFineGrainedToken = { openUrl(GITHUB_FINE_GRAINED_TOKEN_URL) },
+      onCopyTokenLink = { copyUrl(GITHUB_CLASSIC_TOKEN_URL) },
+      onDismiss = { showGitHubHelpDialog = false },
+    )
+  }
+}
+
+@Composable
+private fun GitHubApkBuilderHelpDialog(
+  onOpenClassicToken: () -> Unit,
+  onOpenFineGrainedToken: () -> Unit,
+  onCopyTokenLink: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    icon = {
+      Icon(
+        imageVector = Icons.Filled.Key,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.primary,
+      )
+    },
+    title = {
+      Text(
+        text = "GitHub APK Builder Setup",
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+      )
+    },
+    text = {
+      Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+      ) {
+        Text(
+          text = "Android phones cannot bundle full JDK + AAPT2 compilers inside an app sandbox. Using a free GitHub account lets DeviceGuard compile your ZIP into a real, signed debug .apk in ~2–4 minutes.",
+          style = MaterialTheme.typography.bodySmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        GuardButton(
+          onClick = onOpenClassicToken,
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("github_help_open_token_page_button"),
+        ) {
+          Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          ButtonLabel("Get GitHub Token (Pre-Filled)")
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+          GuardOutlinedButton(
+            onClick = onCopyTokenLink,
+            modifier = Modifier
+              .weight(1f)
+              .testTag("github_help_copy_link_button"),
+          ) {
+            Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            ButtonLabel("Copy Link")
+          }
+          GuardOutlinedButton(
+            onClick = onOpenFineGrainedToken,
+            modifier = Modifier
+              .weight(1f)
+              .testTag("github_help_fine_grained_button"),
+          ) {
+            ButtonLabel("Fine-Grained")
+          }
+        }
+
+        HorizontalDivider()
+
+        Text("Step-by-Step Setup", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+        SetupStepRow("1", "Tap \"Get GitHub Token\" above and sign in to GitHub.")
+        SetupStepRow("2", "Make sure both \"repo\" and \"workflow\" boxes are checked (the pre-filled link checks them for you), choose an expiration, and tap \"Generate token\".")
+        SetupStepRow("3", "Copy the token starting with ghp_ (GitHub only shows it once) and paste it back into DeviceGuard. Leave \"Save encrypted\" checked so you don't need to re-enter it.")
+        SetupStepRow("4", "Leave the repo name as \"deviceguard-apk-builder\" (or pick your own), turn Offline Mode OFF, and tap \"Compile ZIP → APK on GitHub\".")
+
+        HorizontalDivider()
+
+        Text(
+          text = "Using Fine-Grained tokens (github_pat_)? Grant Repository permissions: Contents, Actions, Workflows, and Administration (Read & Write).",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+          text = "Troubleshooting: If a build fails with 403, re-check the \"workflow\" scope on your token. Never share your token with anyone.",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    },
+    confirmButton = {
+      TextButton(onClick = onDismiss) {
+        Text("Got It")
+      }
+    },
+  )
+}
+
+@Composable
+private fun SetupStepRow(number: String, body: String) {
+  Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Surface(
+      color = MaterialTheme.colorScheme.primaryContainer,
+      shape = RoundedCornerShape(999.dp),
+      modifier = Modifier.size(22.dp),
+    ) {
+      androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+        Text(
+          text = number,
+          style = MaterialTheme.typography.labelSmall,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+      }
+    }
+    Text(
+      text = body,
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurface,
+      modifier = Modifier.weight(1f),
+    )
   }
 }

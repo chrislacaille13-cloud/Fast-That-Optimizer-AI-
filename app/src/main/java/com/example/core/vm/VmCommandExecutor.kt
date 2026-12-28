@@ -124,6 +124,37 @@ class VmCommandExecutor(
 
     val newHistory = (session.commandHistory + trimmed).takeLast(50)
 
+    // Detect pasted multi-line or single-line-squashed Termux/Linux APK build scripts
+    val lowerTrimmed = trimmed.lowercase(Locale.US)
+    val looksLikeShebangScript = trimmed.startsWith("#!") && (
+      trimmed.length > 40 || trimmed.contains('\n') || lowerTrimmed.contains("src_build") ||
+        lowerTrimmed.contains("gradle") || lowerTrimmed.contains("keytool") || lowerTrimmed.contains("flutter")
+      )
+    val looksLikePastedApkBuildScript = looksLikeShebangScript ||
+      (lowerTrimmed.contains("src_build") && (lowerTrimmed.contains("keytool") || lowerTrimmed.contains("gradle"))) ||
+      (lowerTrimmed.contains("keytool") && lowerTrimmed.contains("debug.keystore")) ||
+      (lowerTrimmed.contains("settings.gradle") && lowerTrimmed.contains("assembledebug"))
+
+    if (looksLikePastedApkBuildScript) {
+      val displayPrompt = "${formatPrompt(instance, session.cwd)} [pasted build-apk-local.sh script]"
+      val notice = listOf(
+        line(displayPrompt, TerminalLineKind.PROMPT),
+        line("Detected a Termux / Linux APK compiler script (build-apk-local.sh).", TerminalLineKind.WARN),
+        line("This script requires external tools (pkg, gradle, keytool, JDK, AAPT2) that cannot run inside Android's isolated built-in sandbox.", TerminalLineKind.INFO),
+        line("How to build a real installable .apk right now:", TerminalLineKind.INFO),
+        line("  1) Open APK Lab → 'Compile ZIP → APK on GitHub' (tap Setup Help for a free GitHub token link).", TerminalLineKind.SUCCESS),
+        line("  2) Or paste build-apk-local.sh inside Termux / PRoot Ubuntu / Linux PC after running:", TerminalLineKind.OUTPUT),
+        line("     pkg install -y openjdk-17 unzip wget gradle", TerminalLineKind.OUTPUT),
+        line("  3) Inside this built-in VM, run 'zip2apk' to audit ZIPs, extract bundled .apk files & generate scripts.", TerminalLineKind.SUCCESS),
+      )
+      return@withContext CommandExecutionOutcome(
+        updatedSession = session.copy(
+          commandHistory = newHistory,
+          lines = (session.lines + notice).takeLast(400),
+        ),
+      )
+    }
+
     // Support sequential chaining with ' && ' or ' ; ' safely (avoid splitting inside quotes trivially by simple check)
     val chainSep = when {
       " && " in trimmed -> " && "
@@ -1127,6 +1158,25 @@ class VmCommandExecutor(
 
       "chmod" -> {
         print("chmod: sandbox storage uses private Android file permissions (simulated success).", TerminalLineKind.INFO)
+      }
+
+      "#!/usr/bin/env", "#!/bin/bash", "#!/bin/sh" -> {
+        print("Shebang detected — this is a Linux/Termux shell script, not a built-in sandbox command.", TerminalLineKind.WARN)
+        print("Use 'run <script.sh>' for sandbox scripts, or 'zip2apk' for ZIP → APK tasks. Run build-apk-local.sh in Termux/Linux PC.", TerminalLineKind.INFO)
+      }
+
+      "bash", "sh" -> {
+        val scriptArg = args.firstOrNull()
+        if (scriptArg != null && workspaceManager.resolveSafeFile(instance.id, nextCwd, scriptArg)?.isFile == true) {
+          print("Tip: Inside this built-in sandbox, use 'run $scriptArg' to execute sandbox scripts.", TerminalLineKind.INFO)
+        } else {
+          print("$cmd: full GNU bash/sh is not bundled inside this Android sandbox. Use 'help' or 'zip2apk', or run build-apk-local.sh in Termux / Linux PC.", TerminalLineKind.WARN)
+        }
+      }
+
+      "pkg", "apt", "apt-get", "gradle", "./gradlew", "gradlew", "keytool", "java", "javac", "flutter", "npm", "npx", "sdkmanager" -> {
+        print("'$cmd' is an external compiler/package tool not bundled inside Android's isolated sandbox.", TerminalLineKind.WARN)
+        print("To compile a real .apk: use APK Lab → 'Compile ZIP → APK on GitHub', or run build-apk-local.sh inside Termux / PRoot Ubuntu / Linux PC.", TerminalLineKind.INFO)
       }
 
       else -> {
