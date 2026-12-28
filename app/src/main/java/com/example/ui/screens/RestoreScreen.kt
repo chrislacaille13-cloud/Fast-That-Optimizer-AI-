@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -425,6 +426,64 @@ fun RestoreScreen(
               text = stringResource(R.string.oem_honest_note),
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+      }
+
+      // Master Rooting & Bootloader Unlocking Guide
+      item {
+        SectionHeader(
+          eyebrow = "Advanced Superuser & Root Guide",
+          title = "How to Root & Unlock Safely",
+        )
+      }
+
+      item {
+        Surface(
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          shape = MaterialTheme.shapes.large,
+          border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.DeveloperMode,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+              )
+              Text(
+                text = "Why Root & Complete Step-by-Step Guide",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+              )
+            }
+            Text(
+              text = "Why people root: Full superuser access to /system & /vendor, system-wide root ad-blocking, deep local app/APK backups, custom ROMs, and advanced kernel/GPU tuning.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            HorizontalDivider(color = palette.cardBorder)
+            Text(
+              text = "Safe Step-by-Step Rooting & Unlocking Workflow:",
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+              text = "1. Unlock Bootloader: Enable Developer Options (tap Build Number 7 times). Turn on OEM Unlocking & USB Debugging. Connect to PC and run `adb reboot bootloader` -> `fastboot flashing unlock` (Note: Wipes user data!).\n" +
+                "2. Extract Stock Boot Image: Download official factory firmware matching your exact build number. Extract boot.img (or init_boot.img on Android 13+).\n" +
+                "3. Patch Boot Image: Install Magisk APK on your phone, tap Install -> Select and Patch a File, and select your boot.img.\n" +
+                "4. Flash Patched Boot: Reboot phone to fastboot mode (`adb reboot bootloader`) and run `fastboot flash boot magisk_patched.img`.\n" +
+                "5. Verify & Mitigate: Open Magisk or DeviceGuard VM + AI to verify root access. Configure DenyList and install Play Integrity Fix to keep banking apps working.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurface,
             )
           }
         }

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -23,7 +24,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,6 +39,7 @@ import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
@@ -207,6 +211,169 @@ fun SettingsScreen(
               modifier = Modifier.testTag("settings_category_${category.name.lowercase(Locale.US)}"),
             )
           }
+        }
+      }
+
+      // GitHub Self-Update & App Health Self-Check (Instantly visible at top of Settings)
+      item {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val updater = remember { com.example.core.update.GitHubSelfUpdater(context) }
+        var isCheckingUpdate by remember { mutableStateOf(false) }
+        var releaseInfo by remember { mutableStateOf<com.example.core.update.GitHubReleaseInfo?>(null) }
+        var updateError by remember { mutableStateOf<String?>(null) }
+        var showUpdateDialog by remember { mutableStateOf(false) }
+
+        var isRunningHealthCheck by remember { mutableStateOf(false) }
+        var healthReport by remember { mutableStateOf<com.example.core.update.AppHealthReport?>(null) }
+        var showHealthDialog by remember { mutableStateOf(false) }
+
+        Surface(
+          color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+          shape = MaterialTheme.shapes.large,
+          border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.SystemUpdate,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+              )
+              Text(
+                text = "GitHub Self-Update & App Health",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+              )
+            }
+            Text(
+              text = "Check for automatic GitHub releases, inspect release notes, download APKs, and run deep self-diagnosis across local storage, database, keystore & RAG memory.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+              GuardOutlinedButton(
+                onClick = {
+                  scope.launch {
+                    isCheckingUpdate = true
+                    updateError = null
+                    updater.checkForUpdates().fold(
+                      onSuccess = { info ->
+                        releaseInfo = info
+                        showUpdateDialog = true
+                      },
+                      onFailure = { err ->
+                        updateError = err.localizedMessage ?: "Update check failed"
+                        showUpdateDialog = true
+                      }
+                    )
+                    isCheckingUpdate = false
+                  }
+                },
+                enabled = !isCheckingUpdate,
+                modifier = Modifier.weight(1f).testTag("settings_check_update_button"),
+              ) {
+                if (isCheckingUpdate) {
+                  androidx.compose.material3.CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(6.dp))
+                }
+                ButtonLabel("Check Updates")
+              }
+
+              GuardOutlinedButton(
+                onClick = {
+                  scope.launch {
+                    isRunningHealthCheck = true
+                    healthReport = updater.runSelfCheck()
+                    showHealthDialog = true
+                    isRunningHealthCheck = false
+                  }
+                },
+                enabled = !isRunningHealthCheck,
+                modifier = Modifier.weight(1f).testTag("settings_run_health_check_button"),
+              ) {
+                if (isRunningHealthCheck) {
+                  androidx.compose.material3.CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(6.dp))
+                }
+                ButtonLabel("Self-Diagnosis")
+              }
+            }
+          }
+        }
+
+        if (showUpdateDialog) {
+          AlertDialog(
+            onDismissRequest = { showUpdateDialog = false },
+            title = { Text(if (releaseInfo != null) "GitHub Release: ${releaseInfo!!.tagName}" else "Update Check Result") },
+            text = {
+              Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                if (updateError != null) {
+                  Text("Could not fetch release from GitHub:\n$updateError", color = palette.fail)
+                } else if (releaseInfo != null) {
+                  Text("Current version: v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
+                  Text("Latest tag: ${releaseInfo!!.tagName} (${if (releaseInfo!!.isNewer) "New update available!" else "You are up-to-date"})", fontWeight = FontWeight.Bold, color = if (releaseInfo!!.isNewer) palette.pass else MaterialTheme.colorScheme.onBackground)
+                  HorizontalDivider(color = palette.cardBorder)
+                  Text("Release Notes:", style = MaterialTheme.typography.labelMedium)
+                  Text(releaseInfo!!.body, style = MaterialTheme.typography.bodySmall)
+                }
+              }
+            },
+            confirmButton = {
+              if (releaseInfo?.apkDownloadUrl != null) {
+                GuardTextButton(onClick = {
+                  showUpdateDialog = false
+                  val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(releaseInfo!!.apkDownloadUrl))
+                  runCatching { context.startActivity(intent) }
+                }) {
+                  ButtonLabel("Download APK")
+                }
+              }
+            },
+            dismissButton = {
+              GuardTextButton(onClick = { showUpdateDialog = false }) {
+                ButtonLabel("Close")
+              }
+            },
+          )
+        }
+
+        if (showHealthDialog && healthReport != null) {
+          AlertDialog(
+            onDismissRequest = { showHealthDialog = false },
+            title = { Text("App Health & Self-Diagnosis Report") },
+            text = {
+              Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text("Overall Status: ${healthReport!!.overallStatus.name}", fontWeight = FontWeight.Bold, color = when(healthReport!!.overallStatus) {
+                  com.example.core.update.HealthStatus.PASS -> palette.pass
+                  com.example.core.update.HealthStatus.WARN -> palette.warn
+                  com.example.core.update.HealthStatus.FAIL -> palette.fail
+                })
+                HorizontalDivider(color = palette.cardBorder)
+                healthReport!!.checks.forEach { check ->
+                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text("•", fontWeight = FontWeight.Bold)
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(check.componentName, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+                      Text(check.detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                  }
+                }
+              }
+            },
+            confirmButton = {
+              GuardTextButton(onClick = { showHealthDialog = false }) {
+                ButtonLabel("Done")
+              }
+            },
+          )
         }
       }
 
@@ -686,6 +853,158 @@ fun SettingsScreen(
               ButtonLabel("Replay Welcome Tour & Intro")
             }
           }
+        }
+      }
+
+      // GitHub Self-Update & App Health Self-Check Section
+      item {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val updater = remember { com.example.core.update.GitHubSelfUpdater(context) }
+        var isCheckingUpdate by remember { mutableStateOf(false) }
+        var releaseInfo by remember { mutableStateOf<com.example.core.update.GitHubReleaseInfo?>(null) }
+        var updateError by remember { mutableStateOf<String?>(null) }
+        var showUpdateDialog by remember { mutableStateOf(false) }
+
+        var isRunningHealthCheck by remember { mutableStateOf(false) }
+        var healthReport by remember { mutableStateOf<com.example.core.update.AppHealthReport?>(null) }
+        var showHealthDialog by remember { mutableStateOf(false) }
+
+        Surface(
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          shape = MaterialTheme.shapes.large,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+              text = "GitHub Self-Update & App Health",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+              text = "Check for automatic GitHub updates, inspect release notes, and run deep self-diagnosis across local storage, database, keystore & RAG memory.",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+              GuardOutlinedButton(
+                onClick = {
+                  scope.launch {
+                    isCheckingUpdate = true
+                    updateError = null
+                    updater.checkForUpdates().fold(
+                      onSuccess = { info ->
+                        releaseInfo = info
+                        showUpdateDialog = true
+                      },
+                      onFailure = { err ->
+                        updateError = err.localizedMessage ?: "Update check failed"
+                        showUpdateDialog = true
+                      }
+                    )
+                    isCheckingUpdate = false
+                  }
+                },
+                enabled = !isCheckingUpdate,
+                modifier = Modifier.weight(1f).testTag("settings_check_update_button"),
+              ) {
+                if (isCheckingUpdate) {
+                  androidx.compose.material3.CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(6.dp))
+                }
+                ButtonLabel("Check Updates")
+              }
+
+              GuardOutlinedButton(
+                onClick = {
+                  scope.launch {
+                    isRunningHealthCheck = true
+                    healthReport = updater.runSelfCheck()
+                    showHealthDialog = true
+                    isRunningHealthCheck = false
+                  }
+                },
+                enabled = !isRunningHealthCheck,
+                modifier = Modifier.weight(1f).testTag("settings_run_health_check_button"),
+              ) {
+                if (isRunningHealthCheck) {
+                  androidx.compose.material3.CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(6.dp))
+                }
+                ButtonLabel("Self-Diagnosis")
+              }
+            }
+          }
+        }
+
+        if (showUpdateDialog) {
+          AlertDialog(
+            onDismissRequest = { showUpdateDialog = false },
+            title = { Text(if (releaseInfo != null) "GitHub Release: ${releaseInfo!!.tagName}" else "Update Check Result") },
+            text = {
+              Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                if (updateError != null) {
+                  Text("Could not fetch release from GitHub:\n$updateError", color = palette.fail)
+                } else if (releaseInfo != null) {
+                  Text("Current version: v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
+                  Text("Latest tag: ${releaseInfo!!.tagName} (${if (releaseInfo!!.isNewer) "New update available!" else "You are up-to-date"})", fontWeight = FontWeight.Bold, color = if (releaseInfo!!.isNewer) palette.pass else MaterialTheme.colorScheme.onBackground)
+                  HorizontalDivider(color = palette.cardBorder)
+                  Text("Release Notes:", style = MaterialTheme.typography.labelMedium)
+                  Text(releaseInfo!!.body, style = MaterialTheme.typography.bodySmall)
+                }
+              }
+            },
+            confirmButton = {
+              if (releaseInfo?.apkDownloadUrl != null) {
+                GuardTextButton(onClick = {
+                  showUpdateDialog = false
+                  val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(releaseInfo!!.apkDownloadUrl))
+                  runCatching { context.startActivity(intent) }
+                }) {
+                  ButtonLabel("Download APK")
+                }
+              }
+            },
+            dismissButton = {
+              GuardTextButton(onClick = { showUpdateDialog = false }) {
+                ButtonLabel("Close")
+              }
+            },
+          )
+        }
+
+        if (showHealthDialog && healthReport != null) {
+          AlertDialog(
+            onDismissRequest = { showHealthDialog = false },
+            title = { Text("App Health & Self-Diagnosis Report") },
+            text = {
+              Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text("Overall Status: ${healthReport!!.overallStatus.name}", fontWeight = FontWeight.Bold, color = when(healthReport!!.overallStatus) {
+                  com.example.core.update.HealthStatus.PASS -> palette.pass
+                  com.example.core.update.HealthStatus.WARN -> palette.warn
+                  com.example.core.update.HealthStatus.FAIL -> palette.fail
+                })
+                HorizontalDivider(color = palette.cardBorder)
+                healthReport!!.checks.forEach { check ->
+                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text("•", fontWeight = FontWeight.Bold)
+                    Column(modifier = Modifier.weight(1f)) {
+                      Text(check.componentName, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodySmall)
+                      Text(check.detail, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                  }
+                }
+              }
+            },
+            confirmButton = {
+              GuardTextButton(onClick = { showHealthDialog = false }) {
+                ButtonLabel("Done")
+              }
+            },
+          )
         }
       }
       } // end HELP category
