@@ -443,6 +443,10 @@ class IntegrityViewModel(
     viewModelScope.launch { preferencesRepository.setFontScalePreset(preset) }
   }
 
+  fun setUiScale(scale: Float) {
+    viewModelScope.launch { preferencesRepository.setUiScale(scale) }
+  }
+
   fun setUseMonospaceHeaders(enabled: Boolean) {
     viewModelScope.launch { preferencesRepository.setUseMonospaceHeaders(enabled) }
   }

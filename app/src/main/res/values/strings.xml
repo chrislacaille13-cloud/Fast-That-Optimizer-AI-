@@ -114,7 +114,7 @@
     <string name="settings_reset_color">Reset Default</string>
     <string name="settings_scanner">Scanner Engine</string>
     <string name="settings_auto_scan">Auto-scan on launch</string>
-    <string name="settings_auto_scan_sub">Run an integrity audit automatically when opening DeviceGuard VM + AI</string>
+    <string name="settings_auto_scan_sub">Run an integrity audit automatically when opening DeviceGuard - APK Builder</string>
     <string name="settings_scan_depth">Scan Profile</string>
     <string name="settings_rescan_prompt">Re-verify prompt after fixes</string>
     <string name="settings_rescan_prompt_sub">Show a quick re-scan banner when returning from System Settings</string>
@@ -122,7 +122,7 @@
     <string name="settings_include_specs">Include device specs in reports</string>
     <string name="settings_include_specs_sub">Add model, build tags, and patch info when sharing audits</string>
     <string name="settings_retention">Audit History Retention</string>
-    <string name="settings_about">About DeviceGuard VM + AI</string>
+    <string name="settings_about">About DeviceGuard - APK Builder</string>
 
     <!-- Apps Manager & microG-RE -->
     <string name="nav_apps">Apps</string>
@@ -138,7 +138,7 @@
     <!-- Offline AI Studio -->
     <string name="ai_title">Offline AI Studio</string>
     <string name="ai_subtitle">On-device neural RAG, virus analyst, code fixer &amp; art synth</string>
-    <string name="ai_prompt_hint">Ask DeviceGuard AI…</string>
+    <string name="ai_prompt_hint">Ask DeviceGuard - APK Builder AI…</string>
     <string name="ai_generate">Send</string>
     <string name="ai_generating">Thinking…</string>
     <string name="ai_honest_note">Private chat history and custom neural training stay 100% on your device unless you export a local ZIP backup.</string>

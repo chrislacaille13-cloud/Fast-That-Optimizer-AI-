@@ -51,8 +51,8 @@ object OemPlaybookProvider {
         ),
         PlaybookStep(
           id = "px_reverify",
-          title = "Re-verify with DeviceGuard VM + AI",
-          description = "Complete setup, turn off Developer Options, install DeviceGuard VM + AI, and run a Deep Scan to confirm Verified Boot is green.",
+          title = "Re-verify with DeviceGuard - APK Builder",
+          description = "Complete setup, turn off Developer Options, install DeviceGuard - APK Builder, and run a Deep Scan to confirm Verified Boot is green.",
         ),
       ),
     ),
@@ -96,7 +96,7 @@ object OemPlaybookProvider {
         ),
         PlaybookStep(
           id = "sm_reverify",
-          title = "Re-verify with DeviceGuard VM + AI",
+          title = "Re-verify with DeviceGuard - APK Builder",
           description = "Complete setup, disable Developer Options, and run a fresh Deep Scan to confirm no root binaries remain.",
         ),
       ),
@@ -134,7 +134,7 @@ object OemPlaybookProvider {
         ),
         PlaybookStep(
           id = "op_reverify",
-          title = "Re-verify with DeviceGuard VM + AI",
+          title = "Re-verify with DeviceGuard - APK Builder",
           description = "Re-run Deep Scan to verify clean partitions, zero root signals, and green Verified Boot.",
         ),
       ),
@@ -170,7 +170,7 @@ object OemPlaybookProvider {
         ),
         PlaybookStep(
           id = "mi_reverify",
-          title = "Re-verify with DeviceGuard VM + AI",
+          title = "Re-verify with DeviceGuard - APK Builder",
           description = "Finish initial setup and run Deep Scan to confirm clean build keys and locked bootloader.",
         ),
       ),
@@ -210,7 +210,7 @@ object OemPlaybookProvider {
         ),
         PlaybookStep(
           id = "gn_reverify",
-          title = "Re-verify with DeviceGuard VM + AI",
+          title = "Re-verify with DeviceGuard - APK Builder",
           description = "Run a fresh Deep Scan to confirm all integrity checks pass and compare your trust score in History.",
         ),
       ),

@@ -52,7 +52,7 @@ data class ZipProjectAnalysis(
   val readyForBuild: Boolean,
 ) {
   fun toSummaryText(): String = buildString {
-    appendLine("DeviceGuard VM + AI ZIP → APK Analysis Report")
+    appendLine("DeviceGuard - APK Builder ZIP → APK Analysis Report")
     appendLine("ZIP File: $fileName ($sizeBytes bytes)")
     appendLine("SHA-256: $sha256")
     appendLine("Detected Type: ${projectType.displayName}")
@@ -493,7 +493,7 @@ class ZipProjectAnalyzer(private val context: Context) {
     firebasePkgs: List<String>,
     issues: List<ZipAuditIssue>,
   ): String = buildString {
-    appendLine("DeviceGuard VM + AI APK Build Kit")
+    appendLine("DeviceGuard - APK Builder APK Build Kit")
     appendLine("=========================")
     appendLine("Source ZIP: $fileName")
     appendLine("Detected Project Type: ${type.displayName}")

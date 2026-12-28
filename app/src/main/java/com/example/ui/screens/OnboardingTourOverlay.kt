@@ -360,7 +360,7 @@ private fun TourWelcomeHeroStep() {
         Box(contentAlignment = Alignment.Center) {
           Icon(
             imageVector = Icons.Filled.Shield,
-            contentDescription = "DeviceGuard VM + AI emblem",
+            contentDescription = "DeviceGuard - APK Builder emblem",
             tint = primary,
             modifier = Modifier.size(34.dp),
           )
@@ -369,7 +369,7 @@ private fun TourWelcomeHeroStep() {
     }
 
     Text(
-      text = "Welcome to DeviceGuard VM + AI",
+      text = "Welcome to DeviceGuard - APK Builder",
       style = MaterialTheme.typography.headlineMedium,
       fontWeight = FontWeight.ExtraBold,
       color = MaterialTheme.colorScheme.onBackground,
@@ -417,7 +417,7 @@ private fun TourWelcomeHeroStep() {
           )
         }
         Text(
-          text = "DeviceGuard VM + AI was engineered end-to-end by AI using Kotlin, Jetpack Compose, and Material 3 — pairing a local Room + AES-256 DataStore layer, an on-device TF-IDF neural RAG engine, a multi-file Gradle ZIP app synthesizer, isolated filesystem sandboxes with a pixel desktop emulator, and zero-Firebase pure-HTTPS GitHub, WebDAV & Supabase integrations.",
+          text = "DeviceGuard - APK Builder was engineered end-to-end by AI using Kotlin, Jetpack Compose, and Material 3 — pairing a local Room + AES-256 DataStore layer, an on-device TF-IDF neural RAG engine, a multi-file Gradle ZIP app synthesizer, isolated filesystem sandboxes with a pixel desktop emulator, and zero-Firebase pure-HTTPS GitHub, WebDAV & Supabase integrations.",
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurface,
         )
@@ -489,7 +489,7 @@ private fun TourSecurityAndRestoreStep() {
   TourExpandableStepLayout(
     eyebrow = "PILLAR 1 • SECURITY & AUDITS",
     title = "Deep Integrity, Malware & Recovery",
-    subtitle = "Tap any card below to see how DeviceGuard VM + AI audits and protects your device locally.",
+    subtitle = "Tap any card below to see how DeviceGuard - APK Builder audits and protects your device locally.",
     cards = cards,
     initialExpandedId = "sec_verify",
   )
@@ -576,7 +576,7 @@ private fun TourCareGamingAppsStep() {
         badge = "Control",
         summary = "Every toggle includes a clear explanation of battery, speed, display & privacy trade-offs.",
         highlights = listOf(
-          "One-tap Offline Mode on the Home dashboard cuts all outbound network tests and links inside DeviceGuard VM + AI.",
+          "One-tap Offline Mode on the Home dashboard cuts all outbound network tests and links inside DeviceGuard - APK Builder.",
           "Includes a quick system Wi-Fi shortcut whenever you want to disconnect the phone radio itself.",
         ),
         icon = Icons.Filled.Bolt,

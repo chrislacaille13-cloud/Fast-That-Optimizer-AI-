@@ -38,8 +38,8 @@ data class AppHealthReport(
 
 class GitHubSelfUpdater(private val context: Context) {
 
-  // Default fallback repository target for DeviceGuard VM + AI updates
-  private var repoSlug: String = "aistudio/deviceguard-vm-ai"
+  // Default fallback repository target for DeviceGuard - APK Builder updates
+  private var repoSlug: String = "aistudio/deviceguard-apk-builder"
 
   fun setRepoSlug(slug: String) {
     if (slug.isNotBlank()) {
@@ -54,7 +54,7 @@ class GitHubSelfUpdater(private val context: Context) {
       val conn = (url.openConnection() as HttpURLConnection).apply {
         requestMethod = "GET"
         setRequestProperty("Accept", "application/vnd.github.v3+json")
-        setRequestProperty("User-Agent", "DeviceGuard-VM-AI-Android")
+        setRequestProperty("User-Agent", "DeviceGuard-APK-Builder-Android")
         connectTimeout = 8000
         readTimeout = 8000
         instanceFollowRedirects = true

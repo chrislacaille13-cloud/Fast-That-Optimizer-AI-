@@ -329,6 +329,33 @@ class VmWorkspaceManager(private val context: Context) {
     }
   }
 
+  suspend fun copyFileIntoVm(
+    vmId: String,
+    sourceFile: File,
+    targetName: String? = null,
+    targetFolder: String = "/apps",
+  ): Result<VmFileInspection> = withContext(Dispatchers.IO) {
+    runCatching {
+      require(sourceFile.isFile && sourceFile.length() > 0L) {
+        "Source project file is missing or empty."
+      }
+      val safeName = (targetName ?: sourceFile.name)
+        .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        .ifBlank { "project_${System.currentTimeMillis()}.zip" }
+        .take(80)
+      val dir = resolveSafeFile(vmId, "/", targetFolder)
+        ?: throw IllegalStateException("Invalid workspace folder.")
+      dir.mkdirs()
+      val outFile = File(dir, safeName)
+      val maxBytes = 50L * 1024L * 1024L
+      require(sourceFile.length() <= maxBytes) {
+        "Project exceeds 50 MB VM import limit."
+      }
+      sourceFile.copyTo(outFile, overwrite = true)
+      inspectFileInternal(vmId, outFile)
+    }
+  }
+
   suspend fun inspectVirtualFile(vmId: String, cwd: String, rawPath: String): Result<VmFileInspection> =
     withContext(Dispatchers.IO) {
       runCatching {

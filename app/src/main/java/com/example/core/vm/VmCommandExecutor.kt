@@ -870,60 +870,206 @@ class VmCommandExecutor(
       }
 
       "zip2apk" -> {
-        if (args.isEmpty()) {
-          print("usage: zip2apk <project.zip>  (inspects ZIP, extracts .apk if bundled, or prints Termux/CI steps)", TerminalLineKind.WARN)
-        } else {
-          val zipFile = workspaceManager.resolveSafeFile(instance.id, nextCwd, args[0])
-          if (zipFile == null || !zipFile.isFile) {
-            print("zip2apk: archive not found. Import a .zip via Files / APK Lab first.", TerminalLineKind.ERROR)
-          } else {
-            runCatching {
-              var hasGradle = false
-              var hasPubspec = false
-              var hasPackageJson = false
-              var extractedApks = 0
-              val outDir = workspaceManager.resolveSafeFile(instance.id, "/apps", ".") ?: zipFile.parentFile!!
-              outDir.mkdirs()
+        val searchDirs = listOfNotNull(
+          workspaceManager.resolveSafeFile(instance.id, nextCwd, "."),
+          workspaceManager.resolveSafeFile(instance.id, "/home/user", "."),
+          workspaceManager.resolveSafeFile(instance.id, "/apps", "."),
+          workspaceManager.resolveSafeFile(instance.id, "/storage/imports", "."),
+        ).distinctBy { it.canonicalPath }
 
-              ZipInputStream(BufferedInputStream(FileInputStream(zipFile))).use { zis ->
-                var e = zis.nextEntry
-                while (e != null) {
-                  val name = e.name.replace('\\', '/')
-                  val lower = name.lowercase(Locale.US)
-                  if (!e.isDirectory && !name.contains("..")) {
-                    when {
-                      lower.endsWith("build.gradle") || lower.endsWith("build.gradle.kts") -> hasGradle = true
-                      lower.endsWith("pubspec.yaml") -> hasPubspec = true
-                      lower.endsWith("package.json") && !lower.contains("node_modules/") -> hasPackageJson = true
-                      lower.endsWith(".apk") -> {
-                        val safeApk = File(outDir, name.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_"))
-                        FileOutputStream(safeApk).use { fos -> zis.copyTo(fos) }
-                        extractedApks++
-                        print("Extracted embedded APK -> /apps/${safeApk.name} (${formatSize(safeApk.length())})", TerminalLineKind.SUCCESS)
+        val targetZip: File? = if (args.isEmpty()) {
+          val found = searchDirs.flatMap { d ->
+            d.listFiles().orEmpty().filter { it.isFile && it.name.lowercase(Locale.US).endsWith(".zip") }
+          }.distinctBy { it.canonicalPath }
+          when {
+            found.size == 1 -> found.first()
+            found.size > 1 -> {
+              print("Multiple ZIPs found — specify one:", TerminalLineKind.INFO)
+              found.take(10).forEach { f ->
+                print("  zip2apk ${workspaceManager.toVirtualPath(instance.id, f)}  (${formatSize(f.length())})", TerminalLineKind.OUTPUT)
+              }
+              null
+            }
+            else -> {
+              print("zip2apk: no .zip files found in sandbox (/home/user, /apps, or /storage/imports).", TerminalLineKind.WARN)
+              print("Tip: Open APK Lab → Saved Projects and tap 'Send to VM', or import a .zip via Files.", TerminalLineKind.INFO)
+              null
+            }
+          }
+        } else {
+          val direct = workspaceManager.resolveSafeFile(instance.id, nextCwd, args[0])
+          if (direct != null && direct.isFile) direct
+          else {
+            val baseName = args[0].substringAfterLast('/').substringAfterLast('\\')
+            if (baseName.isBlank() || baseName == "." || baseName == "..") {
+              print("zip2apk: invalid file name '${args[0]}'.", TerminalLineKind.ERROR)
+              null
+            } else {
+              searchDirs.mapNotNull { d ->
+                workspaceManager.resolveSafeFile(instance.id, workspaceManager.toVirtualPath(instance.id, d), baseName)
+              }.firstOrNull { it.isFile }
+                ?: run {
+                  print("zip2apk: '${args[0]}' not found in current dir, /home/user, /apps, or /storage/imports.", TerminalLineKind.ERROR)
+                  print("Run 'ls -la /apps' or 'zip2apk' with no arguments to list available ZIPs.", TerminalLineKind.INFO)
+                  null
+                }
+            }
+          }
+        }
+
+        if (targetZip != null) {
+          runCatching {
+            var hasGradle = false
+            var hasSettingsGradle = false
+            var hasGradlew = false
+            var hasManifest = false
+            var hasGoogleServices = false
+            var hasPubspec = false
+            var hasPackageJson = false
+            var hasIndexHtml = false
+            var appId: String? = null
+            var entryCount = 0
+            var extractedApks = 0
+            val extractedNames = mutableListOf<String>()
+            val outDir = workspaceManager.resolveSafeFile(instance.id, "/apps", ".") ?: targetZip.parentFile!!
+            outDir.mkdirs()
+
+            ZipInputStream(BufferedInputStream(FileInputStream(targetZip))).use { zis ->
+              var e = zis.nextEntry
+              while (e != null && entryCount < 4000) {
+                entryCount++
+                val name = e.name.replace('\\', '/')
+                val lower = name.lowercase(Locale.US)
+                if (!e.isDirectory && !name.contains("..")) {
+                  when {
+                    lower.endsWith("settings.gradle") || lower.endsWith("settings.gradle.kts") -> hasSettingsGradle = true
+                    lower.endsWith("build.gradle") || lower.endsWith("build.gradle.kts") -> {
+                      hasGradle = true
+                      if (appId == null && lower.contains("app/")) {
+                        val txt = readBoundedBytes(zis, 128_000).toString(Charsets.UTF_8)
+                        appId = Regex("""applicationId\s*=\s*["']([^"']+)["']""").find(txt)?.groupValues?.get(1)
+                          ?: Regex("""applicationId\s+["']([^"']+)["']""").find(txt)?.groupValues?.get(1)
                       }
                     }
+                    lower.endsWith("/gradlew") || lower == "gradlew" -> hasGradlew = true
+                    lower.endsWith("androidmanifest.xml") -> hasManifest = true
+                    lower.endsWith("google-services.json") -> hasGoogleServices = true
+                    lower.endsWith("pubspec.yaml") -> hasPubspec = true
+                    lower.endsWith("package.json") && !lower.contains("node_modules/") -> hasPackageJson = true
+                    lower.endsWith("index.html") -> hasIndexHtml = true
+                    lower.endsWith(".apk") -> {
+                      val baseSafe = name.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_")
+                      var safeApk = File(outDir, baseSafe)
+                      var suffix = 1
+                      while (safeApk.exists()) {
+                        safeApk = File(outDir, "${baseSafe.removeSuffix(".apk")}_$suffix.apk")
+                        suffix++
+                      }
+                      var copied = 0L
+                      val cap = 150L * 1024L * 1024L
+                      FileOutputStream(safeApk).use { fos ->
+                        val buf = ByteArray(8192)
+                        while (copied < cap) {
+                          val r = zis.read(buf)
+                          if (r <= 0) break
+                          fos.write(buf, 0, r)
+                          copied += r
+                        }
+                      }
+                      val shaPrefix = hashFile(safeApk, "SHA-256").take(12)
+                      extractedApks++
+                      extractedNames.add(safeApk.name)
+                      print("Extracted APK -> /apps/${safeApk.name} (${formatSize(safeApk.length())}, sha256=$shaPrefix…)", TerminalLineKind.SUCCESS)
+                    }
                   }
-                  zis.closeEntry()
-                  e = zis.nextEntry
                 }
+                zis.closeEntry()
+                e = zis.nextEntry
               }
-              if (extractedApks > 0) {
-                fsChanged = true
-                print("Done! Run 'apkprobe /apps/<name>.apk' to inspect DEX, ABI & permissions.", TerminalLineKind.INFO)
-              } else {
-                val kind = when {
-                  hasGradle -> "Android Gradle source project"
-                  hasPubspec -> "Flutter source project"
-                  hasPackageJson -> "React Native / JS project"
-                  else -> "General archive"
-                }
-                print("Detected: $kind (source code requires JDK + Android SDK/AAPT2 to compile).", TerminalLineKind.INFO)
-                print("Option 1 (In-App): Open Lab -> ZIP -> APK and tap 'Compile ZIP -> APK on GitHub'.", TerminalLineKind.SUCCESS)
-                print("Option 2 (Termux/PRoot VM): pkg install openjdk-17 gradle && ./gradlew assembleDebug", TerminalLineKind.OUTPUT)
-              }
-            }.onFailure {
-              print("zip2apk error: ${it.message}", TerminalLineKind.ERROR)
             }
+
+            if (extractedApks > 0) {
+              fsChanged = true
+              print("Done! Extracted $extractedApks APK(s). Run: apkprobe /apps/${extractedNames.first()}", TerminalLineKind.INFO)
+            } else {
+              val stem = targetZip.name.removeSuffix(".zip").replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "project" }
+              val kind = when {
+                hasGradle -> "Android Gradle source project"
+                hasPubspec -> "Flutter source project"
+                hasPackageJson -> "React Native / JS project"
+                hasIndexHtml -> "Web / HTML / PWA project"
+                else -> "General archive"
+              }
+              print("ZIP Audit: ${targetZip.name} ($entryCount entries, ${formatSize(targetZip.length())})", TerminalLineKind.INFO)
+              print("Detected: $kind" + (appId?.let { " • applicationId=$it" } ?: ""), TerminalLineKind.OUTPUT)
+              if (hasGradle) {
+                print(
+                  "Checks: settings.gradle=${if (hasSettingsGradle) "OK" else "MISSING"}  gradlew=${if (hasGradlew) "OK" else "MISSING"}  Manifest=${if (hasManifest) "OK" else "MISSING"}  google-services.json=${if (hasGoogleServices) "PRESENT" else "none"}",
+                  if (hasSettingsGradle && hasManifest) TerminalLineKind.SUCCESS else TerminalLineKind.WARN,
+                )
+              }
+
+              // Generate ready-to-run build scripts right inside the VM sandbox!
+              val buildDir = workspaceManager.resolveSafeFile(instance.id, "/home/user", "apk-build-$stem")
+              if (buildDir != null) {
+                buildDir.mkdirs()
+                val localScript = when {
+                  hasPubspec -> """
+                    #!/usr/bin/env bash
+                    set -euo pipefail
+                    unzip -o "${targetZip.name}" -d src && cd src
+                    flutter pub get
+                    flutter build apk --debug
+                  """.trimIndent()
+                  hasPackageJson -> """
+                    #!/usr/bin/env bash
+                    set -euo pipefail
+                    unzip -o "${targetZip.name}" -d src && cd src
+                    npm install
+                    npx expo export --platform android || (cd android && ./gradlew assembleDebug)
+                  """.trimIndent()
+                  else -> """
+                    #!/usr/bin/env bash
+                    set -euo pipefail
+                    unzip -o "${targetZip.name}" -d src && cd src
+                    chmod +x ./gradlew || true
+                    ./gradlew :app:assembleDebug --no-daemon
+                    echo "APK output: app/build/outputs/apk/debug/"
+                  """.trimIndent()
+                }
+                File(buildDir, "build-apk-local.sh").writeText(localScript + "\n", Charsets.UTF_8)
+                val wfDir = File(buildDir, ".github/workflows").apply { mkdirs() }
+                val workflow = """
+                  name: Build Debug APK
+                  on: [workflow_dispatch, push]
+                  jobs:
+                    build:
+                      runs-on: ubuntu-latest
+                      steps:
+                        - uses: actions/checkout@v4
+                        - uses: actions/setup-java@v4
+                          with:
+                            distribution: temurin
+                            java-version: '21'
+                        - uses: android-actions/setup-android@v3
+                        - run: chmod +x ./gradlew && ./gradlew :app:assembleDebug --no-daemon
+                        - uses: actions/upload-artifact@v4
+                          with:
+                            name: app-debug-apk
+                            path: app/build/outputs/apk/debug/*.apk
+                """.trimIndent()
+                File(wfDir, "build-apk.yml").writeText(workflow + "\n", Charsets.UTF_8)
+                fsChanged = true
+                print("Generated build scripts in /home/user/apk-build-$stem/ (build-apk-local.sh + .github/workflows/build-apk.yml).", TerminalLineKind.SUCCESS)
+              }
+
+              print("Honest limit: Android sandboxes cannot bundle JDK + AAPT2 compilers locally inside the app.", TerminalLineKind.WARN)
+              print("To compile a real installable .apk right now:", TerminalLineKind.INFO)
+              print("  1) Open ZIP→APK Lab and tap 'Compile ZIP → APK on GitHub' (real cloud APK in ~3 min).", TerminalLineKind.SUCCESS)
+              print("  2) Or copy /home/user/apk-build-$stem/build-apk-local.sh into Termux / PRoot Ubuntu / Linux PC.", TerminalLineKind.OUTPUT)
+            }
+          }.onFailure {
+            print("zip2apk error: ${it.message}", TerminalLineKind.ERROR)
           }
         }
       }
@@ -1194,6 +1340,19 @@ class VmCommandExecutor(
         buildTree(child, prefix + if (last) "    " else "│   ", out, depth + 1)
       }
     }
+  }
+
+  private fun readBoundedBytes(input: java.io.InputStream, maxBytes: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(4096)
+    var total = 0
+    while (total < maxBytes) {
+      val read = input.read(buf, 0, minOf(buf.size, maxBytes - total))
+      if (read <= 0) break
+      out.write(buf, 0, read)
+      total += read
+    }
+    return out.toByteArray()
   }
 
   private fun hashFile(file: File, algo: String): String {

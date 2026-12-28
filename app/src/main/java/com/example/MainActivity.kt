@@ -111,6 +111,7 @@ import com.example.ui.screens.ChecksScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.OnboardingTourOverlay
 import com.example.ui.screens.RestoreScreen
+import com.example.ui.screens.RootGuideScreen
 import com.example.ui.screens.SecurityLabScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.VerifyScreen
@@ -121,6 +122,7 @@ import com.example.ui.theme.LocalIntegrityColors
 import com.example.ui.theme.ThemedAppBackdrop
 
 private const val ROUTE_SETTINGS = "settings"
+private const val ROUTE_ROOT = "root"
 
 private enum class DeviceGuardTab(
   val route: String,
@@ -163,6 +165,7 @@ class MainActivity : ComponentActivity() {
       malwareScanner = appContainer.malwareScannerEngine,
       zipAnalyzer = appContainer.zipProjectAnalyzer,
       gitHubApkBuilder = appContainer.gitHubCloudApkBuilder,
+      savedApkProjectRepository = appContainer.savedApkProjectRepository,
       preferencesRepository = appContainer.preferencesRepository,
       repository = appContainer.securityAndAiRepository,
       remediation = appContainer.remediationExecutor,
@@ -287,6 +290,7 @@ private fun DeviceGuardApp(
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val labState by labViewModel.uiState.collectAsStateWithLifecycle()
   val malwareHistory by labViewModel.scanHistory.collectAsStateWithLifecycle()
+  val savedApkProjects by labViewModel.savedProjects.collectAsStateWithLifecycle()
   val aiState by aiViewModel.uiState.collectAsStateWithLifecycle()
   val aiConversations by aiViewModel.conversations.collectAsStateWithLifecycle()
   val aiMessages by aiViewModel.messages.collectAsStateWithLifecycle()
@@ -335,6 +339,7 @@ private fun DeviceGuardApp(
   val navBackStackEntry by navController.currentBackStackEntryAsState()
   val currentDestination = navBackStackEntry?.destination
   val isSettingsScreen = currentDestination?.route == ROUTE_SETTINGS
+  val hideBottomBar = isSettingsScreen || currentDestination?.route == ROUTE_ROOT
   val issueCount = uiState.priorityIssues.size
   val visibleTabs = remember {
     DeviceGuardTab.entries.filter { !it.requiresAi || FeatureFlags.ENABLE_AI_STUDIO }
@@ -388,6 +393,10 @@ private fun DeviceGuardApp(
     navController.navigate(DeviceGuardTab.BACKUP.route) { launchSingleTop = true }
   }
 
+  val openRootGuide: () -> Unit = {
+    navController.navigate(ROUTE_ROOT) { launchSingleTop = true }
+  }
+
   val copiedEvidenceMsg = stringResource(R.string.copied_evidence)
   val copiedCommandMsg = stringResource(R.string.copied_command)
 
@@ -401,7 +410,7 @@ private fun DeviceGuardApp(
       contentWindowInsets = WindowInsets.safeDrawing,
       snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
       bottomBar = {
-        if (!useRail && !isSettingsScreen) {
+        if (!useRail && !hideBottomBar) {
           NavigationBar(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             tonalElevation = 0.dp,
@@ -448,7 +457,7 @@ private fun DeviceGuardApp(
           .padding(innerPadding)
           .consumeWindowInsets(innerPadding),
       ) {
-        if (useRail && !isSettingsScreen) {
+        if (useRail && !hideBottomBar) {
           NavigationRail(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             modifier = Modifier.fillMaxHeight(),
@@ -496,6 +505,7 @@ private fun DeviceGuardApp(
                 navController.navigate(DeviceGuardTab.CHECKS.route) { launchSingleTop = true }
               },
               onOpenRestore = { navigateToTab(DeviceGuardTab.RESTORE) },
+              onOpenRootGuide = openRootGuide,
               onOpenApps = { navigateToTab(DeviceGuardTab.APPS) },
               onOpenHistory = {
                 navController.navigate(DeviceGuardTab.HISTORY.route) { launchSingleTop = true }
@@ -541,7 +551,10 @@ private fun DeviceGuardApp(
                   target == QuickFinderTarget.ZIP_TO_APK -> openLab(LabTab.ZIP_TO_APK)
                   target == QuickFinderTarget.CARE_GAMING -> navigateToTab(DeviceGuardTab.CARE)
                   target == QuickFinderTarget.APPS_MICROG -> navigateToTab(DeviceGuardTab.APPS)
-                  target == QuickFinderTarget.RESTORE_PLAYBOOKS -> navigateToTab(DeviceGuardTab.RESTORE)
+                  target == QuickFinderTarget.RESTORE_PLAYBOOKS -> {
+                    navigateToTab(DeviceGuardTab.RESTORE)
+                  }
+                  target == QuickFinderTarget.ROOT_GUIDE -> openRootGuide()
                   target == QuickFinderTarget.BACKUP_LOCAL -> openBackup()
                   target == QuickFinderTarget.VM_SANDBOX -> navigateToTab(DeviceGuardTab.VM)
                   target == QuickFinderTarget.THEME_STUDIO -> openSettingsCategory("THEME")
@@ -552,7 +565,7 @@ private fun DeviceGuardApp(
                 }
               },
               onCopyDeviceSpecs = { specs ->
-                viewModel.copyText("DeviceGuard VM + AI Specs", specs, "Hardware snapshot copied")
+                viewModel.copyText("DeviceGuard - APK Builder Specs", specs, "Hardware snapshot copied")
               },
               resetTick = tabResetTicks[DeviceGuardTab.VERIFY] ?: 0,
             )
@@ -576,10 +589,21 @@ private fun DeviceGuardApp(
             SecurityLabScreen(
               uiState = labState,
               history = malwareHistory,
+              savedProjects = savedApkProjects,
               onSelectTab = labViewModel::selectTab,
               onRunDeepVirusScan = labViewModel::runDeepVirusScan,
               onInspectFile = labViewModel::inspectPickedFile,
               onAnalyzeZip = labViewModel::analyzeZipProject,
+              onSaveCurrentProject = labViewModel::saveCurrentZipToProjects,
+              onLoadSavedProject = labViewModel::loadSavedProject,
+              onSendSavedProjectToVm = { project ->
+                labViewModel.sendProjectToVm(project, appContainer.vmWorkspaceManager) {
+                  navigateToTab(DeviceGuardTab.VM)
+                }
+              },
+              onExportSavedProject = labViewModel::exportSavedProjectToUri,
+              onShareSavedProject = labViewModel::shareSavedProject,
+              onDeleteSavedProject = labViewModel::deleteSavedProject,
               onSaveBuildKit = labViewModel::exportBuildKitToUri,
               onShareBuildKit = labViewModel::shareBuildKitZip,
               onExtractPrebuiltApk = labViewModel::extractPrebuiltApkFromZip,
@@ -702,6 +726,7 @@ private fun DeviceGuardApp(
               onRunScan = viewModel::runDeepScan,
               onDismissRescanPrompt = viewModel::dismissRescanPrompt,
               onBack = navigateBack,
+              onOpenRootGuide = openRootGuide,
               resetTick = tabResetTicks[DeviceGuardTab.RESTORE] ?: 0,
             )
           }
@@ -740,13 +765,20 @@ private fun DeviceGuardApp(
                 onSaveImageToGallery = aiViewModel::saveImageToGallery,
                 onShareImageFile = appContainer.remediationExecutor::shareFile,
                 onSaveGeneratedZip = aiViewModel::exportGeneratedBuildToUri,
+                onSaveProjectToLibrary = { file, name ->
+                  labViewModel.saveGeneratedFileToProjects(file, name)
+                },
                 onAuditGeneratedZip = { file ->
+                  labViewModel.saveGeneratedFileToProjects(
+                    sourceFile = file,
+                    displayName = file.nameWithoutExtension.replace('_', ' '),
+                  )
                   labViewModel.analyzeZipProject(Uri.fromFile(file))
                   openLab(LabTab.ZIP_TO_APK)
                 },
                 onUpdateOnlineAiConfig = aiViewModel::updateOnlineAiConfig,
-                onCopyText = { text -> viewModel.copyText("DeviceGuard VM + AI", text, "Copied to clipboard") },
-                onShareText = { text -> viewModel.sharePlainText("DeviceGuard VM + AI", text) },
+                onCopyText = { text -> viewModel.copyText("DeviceGuard - APK Builder", text, "Copied to clipboard") },
+                onShareText = { text -> viewModel.sharePlainText("DeviceGuard - APK Builder", text) },
                 onOpenSettings = openSettings,
                 onTrainModel = aiViewModel::trainModelOnText,
                 onClearCustomTraining = aiViewModel::clearCustomTraining,
@@ -803,10 +835,17 @@ private fun DeviceGuardApp(
               onSetCardBorderStyle = viewModel::setCardBorderStyle,
               onSetSurfaceOpacity = viewModel::setSurfaceOpacity,
               onSetFontScalePreset = viewModel::setFontScalePreset,
+              onSetUiScale = viewModel::setUiScale,
               onSetUseMonospaceHeaders = viewModel::setUseMonospaceHeaders,
               onApplyThemePreset = viewModel::applyThemePreset,
               onResetAllTheme = viewModel::resetAllThemeSettings,
               onSetOfflineMode = viewModel::setOfflineMode,
+              onSetPerformanceMode = optimizerViewModel::setPerformanceMode,
+              onQuickFastOptimize = {
+                optimizerViewModel.runOptimization(OptimizerProfile.FAST) {
+                  viewModel.refreshDeviceCare()
+                }
+              },
               onOpenWifiSettings = { viewModel.openCareShortcut(CareShortcut.WIRELESS) },
               onSetAutoScan = viewModel::setAutoScanOnLaunch,
               onSetScanDepth = viewModel::setScanDepth,
@@ -818,11 +857,22 @@ private fun DeviceGuardApp(
               onResetChecklists = viewModel::resetAllPlaybookProgress,
               onClearHistory = viewModel::clearAllHistory,
               onOpenBackup = openBackup,
+              onOpenRestore = { navigateToTab(DeviceGuardTab.RESTORE) },
+              onOpenRootGuide = openRootGuide,
               onReplayOnboarding = {
                 viewModel.setOnboardingCompleted(false)
                 navigateBack()
               },
               initialCategoryName = pendingSettingsCategory,
+            )
+          }
+          composable(ROUTE_ROOT) {
+            RootGuideScreen(
+              onBack = navigateBack,
+              onCopyCommand = { cmd -> viewModel.copyText("Root Command", cmd, copiedCommandMsg) },
+              onOpenDeveloperSettings = optimizerViewModel::openDeveloperOptions,
+              onOpenRestorePlaybooks = { navigateToTab(DeviceGuardTab.RESTORE) },
+              onOpenBackup = openBackup,
             )
           }
         }

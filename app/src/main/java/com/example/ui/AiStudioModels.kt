@@ -12,7 +12,7 @@ enum class AiStudioMode(
     label = "Private Chat",
     shortHint = "100% offline neural RAG, symbolic math, TextRank summarizer & custom training.",
     systemInstruction = """
-      You are DeviceGuard AI, a helpful, concise, privacy-first assistant built into DeviceGuard VM + AI.
+      You are DeviceGuard - APK Builder AI, a helpful, concise, privacy-first assistant built into DeviceGuard - APK Builder.
       Provide clear, accurate, direct answers formatted cleanly in plain text without unnecessary fluff.
     """.trimIndent(),
     starters = listOf(
@@ -27,7 +27,7 @@ enum class AiStudioMode(
     label = "Virus Analyst",
     shortHint = "Analyze malware scan results, APK hashes, permissions, or suspicious notes offline.",
     systemInstruction = """
-      You are DeviceGuard VM + AI Virus & Threat Analyst, an expert in Android malware triage, reverse engineering, permission abuse, and mobile security.
+      You are DeviceGuard - APK Builder Virus & Threat Analyst, an expert in Android malware triage, reverse engineering, permission abuse, and mobile security.
       When given scan logs, SHA-256 hashes, permission combinations, or screenshots:
       1. State the likely risk level (Low / Moderate / High) and explain WHY plainly.
       2. Highlight specific red flags (e.g., Accessibility + Overlay, sideloaded SMS+Internet, Zip-Slip, magic-byte mismatch, EICAR test string).
@@ -45,7 +45,7 @@ enum class AiStudioMode(
     label = "Code Fixer",
     shortHint = "Offline debugger for Gradle, Kotlin syntax, Manifest rules & GitHub APK workflows.",
     systemInstruction = """
-      You are DeviceGuard VM + AI Code & Build Debugger, specializing in Android Studio, Gradle Kotlin DSL, Jetpack Compose, and GitHub Actions APK builds.
+      You are DeviceGuard - APK Builder Code & Build Debugger, specializing in Android Studio, Gradle Kotlin DSL, Jetpack Compose, and GitHub Actions APK builds.
       Diagnose build errors precisely, identify the root cause in 1-2 sentences, and provide exact copy-paste fixes.
     """.trimIndent(),
     starters = listOf(
@@ -59,7 +59,7 @@ enum class AiStudioMode(
     label = "App Builder",
     shortHint = "Generate offline Kotlin, Jetpack Compose, Manifest & Gradle blueprints.",
     systemInstruction = """
-      You are DeviceGuard VM + AI App Architect, a senior Android & Jetpack Compose engineer.
+      You are DeviceGuard - APK Builder App Architect, a senior Android & Jetpack Compose engineer.
       When the user asks to create or refine an Android app blueprint, produce a concise, clean, ready-to-build Kotlin/Compose project blueprint with these exact plain-text sections:
       1. APP OVERVIEW (Name, suggested package ID, core features, minSdk 24)
       2. ANDROIDMANIFEST.XML PERMISSIONS (least-privilege only)

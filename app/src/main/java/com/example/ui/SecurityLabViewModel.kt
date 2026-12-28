@@ -6,8 +6,11 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.core.builder.BuiltApkArtifact
 import com.example.core.builder.GitHubCloudApkBuilder
+import com.example.core.builder.SavedApkProject
+import com.example.core.builder.SavedApkProjectRepository
 import com.example.core.builder.ZipProjectAnalysis
 import com.example.core.builder.ZipProjectAnalyzer
+import com.example.core.vm.VmWorkspaceManager
 import com.example.core.scanner.RemediationExecutor
 import com.example.core.security.FileThreatReport
 import com.example.core.security.MalwareDeviceScanReport
@@ -56,6 +59,7 @@ class SecurityLabViewModel(
   private val malwareScanner: MalwareScannerEngine,
   private val zipAnalyzer: ZipProjectAnalyzer,
   private val gitHubApkBuilder: GitHubCloudApkBuilder,
+  private val savedApkProjectRepository: SavedApkProjectRepository,
   private val preferencesRepository: UserPreferencesRepository,
   private val repository: SecurityAndAiRepository,
   private val remediation: RemediationExecutor,
@@ -68,10 +72,15 @@ class SecurityLabViewModel(
     .observeMalwareHistory()
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
 
+  val savedProjects: StateFlow<List<SavedApkProject>> = savedApkProjectRepository.projects
+
   private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
   val messages: SharedFlow<String> = _messages.asSharedFlow()
 
   init {
+    viewModelScope.launch {
+      savedApkProjectRepository.refresh()
+    }
     viewModelScope.launch {
       preferencesRepository.userSettings.collect { settings ->
         _uiState.update {
@@ -284,7 +293,7 @@ class SecurityLabViewModel(
     onShareFile(
       apk.apkFile,
       "application/vnd.android.package-archive",
-      "DeviceGuard VM + AI Built APK — ${apk.fileName}",
+      "DeviceGuard - APK Builder Built APK — ${apk.fileName}",
     )
   }
 
@@ -313,7 +322,7 @@ class SecurityLabViewModel(
       runCatching {
         zipAnalyzer.createShareableBuildKitFile(analysis)
       }.onSuccess { file ->
-        onShareFile(file, "application/zip", "DeviceGuard VM + AI APK Build Kit — ${analysis.fileName}")
+        onShareFile(file, "application/zip", "DeviceGuard - APK Builder APK Build Kit — ${analysis.fileName}")
       }.onFailure { err ->
         _messages.tryEmit(err.localizedMessage ?: "Failed to prepare Build Kit ZIP.")
       }
@@ -353,6 +362,120 @@ class SecurityLabViewModel(
     viewModelScope.launch { repository.clearAllMalwareScans() }
   }
 
+  fun saveCurrentZipToProjects() {
+    val uri = _uiState.value.lastZipUri ?: return
+    val analysis = _uiState.value.zipAnalysis ?: return
+    viewModelScope.launch {
+      savedApkProjectRepository.saveFromUri(
+        uri = uri,
+        displayName = analysis.fileName.removeSuffix(".zip"),
+        fileNameHint = analysis.fileName,
+        projectType = analysis.projectType.displayName,
+        sourceLabel = "ZIP Lab",
+      ).onSuccess { saved ->
+        _messages.tryEmit("Saved '${saved.name}' to APK Projects!")
+      }.onFailure { err ->
+        _messages.tryEmit(err.localizedMessage ?: "Failed to save project ZIP.")
+      }
+    }
+  }
+
+  fun saveGeneratedFileToProjects(
+    sourceFile: File,
+    displayName: String,
+    projectType: String = "Android Gradle (AI Builder)",
+    sourceLabel: String = "AI Builder",
+  ) {
+    viewModelScope.launch {
+      savedApkProjectRepository.saveFromFile(
+        sourceFile = sourceFile,
+        displayName = displayName,
+        projectType = projectType,
+        sourceLabel = sourceLabel,
+      ).onSuccess { saved ->
+        _messages.tryEmit("Saved '${saved.name}' to APK Projects!")
+      }.onFailure { err ->
+        _messages.tryEmit(err.localizedMessage ?: "Failed to save project ZIP.")
+      }
+    }
+  }
+
+  fun loadSavedProject(project: SavedApkProject) {
+    val file = savedApkProjectRepository.getProjectFile(project)
+    if (file == null) {
+      _messages.tryEmit("Saved project file is missing.")
+      return
+    }
+    _uiState.update { it.copy(selectedTab = LabTab.ZIP_TO_APK) }
+    analyzeZipProject(Uri.fromFile(file))
+  }
+
+  fun exportSavedProjectToUri(project: SavedApkProject, destinationUri: Uri) {
+    val file = savedApkProjectRepository.getProjectFile(project)
+    if (file == null) {
+      _messages.tryEmit("Saved project file is missing.")
+      return
+    }
+    viewModelScope.launch {
+      runCatching {
+        zipAnalyzer.copyFileToUri(file, destinationUri)
+      }.onSuccess {
+        _messages.tryEmit("Exported ${project.fileName}.")
+      }.onFailure { err ->
+        _messages.tryEmit(err.localizedMessage ?: "Failed to export saved project.")
+      }
+    }
+  }
+
+  fun shareSavedProject(project: SavedApkProject, onShareFile: (File, String, String) -> Unit) {
+    val file = savedApkProjectRepository.getProjectFile(project)
+    if (file == null) {
+      _messages.tryEmit("Saved project file is missing.")
+      return
+    }
+    onShareFile(file, "application/zip", "DeviceGuard - APK Builder Project — ${project.name}")
+  }
+
+  fun deleteSavedProject(project: SavedApkProject) {
+    viewModelScope.launch {
+      val removed = savedApkProjectRepository.deleteProject(project.id)
+      if (removed) _messages.tryEmit("Deleted saved project '${project.name}'.")
+    }
+  }
+
+  fun sendProjectToVm(
+    project: SavedApkProject,
+    workspaceManager: VmWorkspaceManager,
+    onDone: () -> Unit,
+  ) {
+    val file = savedApkProjectRepository.getProjectFile(project)
+    if (file == null) {
+      _messages.tryEmit("Saved project file is missing.")
+      return
+    }
+    viewModelScope.launch {
+      val instances = workspaceManager.loadInstances()
+      val targetVm = instances.firstOrNull { it.profile.name == "LINUX" && it.isRunning }
+        ?: instances.firstOrNull { it.isRunning }
+        ?: instances.firstOrNull()
+      if (targetVm == null) {
+        _messages.tryEmit("No VM workspace found.")
+        return@launch
+      }
+      workspaceManager.copyFileIntoVm(
+        vmId = targetVm.id,
+        sourceFile = file,
+        targetName = project.fileName,
+        targetFolder = "/apps",
+      ).onSuccess { inspection ->
+        _messages.tryEmit("Sent to ${targetVm.name}: ${inspection.virtualPath} — run 'zip2apk' in VM!")
+        onDone()
+      }.onFailure { err ->
+        _messages.tryEmit(err.localizedMessage ?: "Failed to send ZIP into VM.")
+      }
+    }
+  }
+
   fun latestThreatContext(): String? {
     val state = _uiState.value
     return state.fileReport?.toAiContextSummary() ?: state.deviceReport?.toAiContextSummary()
@@ -364,6 +487,7 @@ class SecurityLabViewModel(
     private val malwareScanner: MalwareScannerEngine,
     private val zipAnalyzer: ZipProjectAnalyzer,
     private val gitHubApkBuilder: GitHubCloudApkBuilder,
+    private val savedApkProjectRepository: SavedApkProjectRepository,
     private val preferencesRepository: UserPreferencesRepository,
     private val repository: SecurityAndAiRepository,
     private val remediation: RemediationExecutor,
@@ -374,6 +498,7 @@ class SecurityLabViewModel(
         malwareScanner = malwareScanner,
         zipAnalyzer = zipAnalyzer,
         gitHubApkBuilder = gitHubApkBuilder,
+        savedApkProjectRepository = savedApkProjectRepository,
         preferencesRepository = preferencesRepository,
         repository = repository,
         remediation = remediation,

@@ -391,7 +391,7 @@ class GitHubCloudApkBuilder(
       .put("name", repo)
       .put("private", true)
       .put("auto_init", true)
-      .put("description", "Automated ZIP-to-APK builds from DeviceGuard VM + AI")
+      .put("description", "Automated ZIP-to-APK builds from DeviceGuard - APK Builder")
       .toString()
     val created = executeHttp(
       url = "${githubApiBase.trimEnd('/')}/user/repos",
@@ -507,7 +507,7 @@ class GitHubCloudApkBuilder(
     "Accept" to "application/vnd.github+json",
     "X-GitHub-Api-Version" to "2022-11-28",
     "Content-Type" to "application/json; charset=utf-8",
-    "User-Agent" to "DeviceGuard-VM-AI-Android",
+    "User-Agent" to "DeviceGuard-APK-Builder-Android",
   )
 
   private data class HttpResponse(val code: Int, val body: String)

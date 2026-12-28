@@ -76,7 +76,8 @@ class LocalBackupManager(
     private const val MAX_FOLDER_FILES = 350
     private const val MAX_SINGLE_FILE_BYTES = 25L * 1024L * 1024L // 25 MB per file cap
     private const val MAX_TOTAL_FOLDER_BYTES = 250L * 1024L * 1024L // 250 MB ZIP safety cap
-    private const val APP_SNAPSHOT_ENTRY = "deviceguard_vm_ai_app_backup.json"
+    private const val APP_SNAPSHOT_ENTRY = "deviceguard_apk_builder_app_backup.json"
+    private const val LEGACY_VM_AI_ENTRY = "deviceguard_vm_ai_app_backup.json"
     private const val LEGACY_PULSECORE_ENTRY = "pulsecore_studio_app_backup.json"
     private const val LEGACY_APP_SNAPSHOT_ENTRY = "fast_test_optimizer_app_backup.json"
     private const val MANIFEST_ENTRY = "backup_manifest.json"
@@ -99,7 +100,7 @@ class LocalBackupManager(
       fun buildJson(): String {
         val root = JSONObject().apply {
           put("formatVersion", BACKUP_FORMAT_VERSION)
-          put("appName", "DeviceGuard VM + AI")
+          put("appName", "DeviceGuard - APK Builder")
           put("appVersion", BuildConfig.VERSION_NAME)
           put("createdAtMillis", System.currentTimeMillis())
           put("deviceLabel", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
@@ -166,7 +167,7 @@ class LocalBackupManager(
         val bundle = buildAppBackupBundle(forCloud = false)
         val dir = File(context.cacheDir, "shared_backups").apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val file = File(dir, "DeviceGuard_VM_AI_Backup_$stamp.zip")
+        val file = File(dir, "DeviceGuard_APK_Builder_Backup_$stamp.zip")
         ZipOutputStream(BufferedOutputStream(FileOutputStream(file))).use { zos ->
           writeAppSnapshotEntries(zos, bundle)
         }
@@ -179,7 +180,7 @@ class LocalBackupManager(
     val manifest = JSONObject().apply {
       put("formatVersion", BACKUP_FORMAT_VERSION)
       put("type", "APP_FULL_BACKUP")
-      put("appName", "DeviceGuard VM + AI")
+      put("appName", "DeviceGuard - APK Builder")
       put("appVersion", BuildConfig.VERSION_NAME)
       put("createdAtMillis", System.currentTimeMillis())
       put("deviceLabel", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
@@ -189,7 +190,7 @@ class LocalBackupManager(
       put("chatCount", bundle.chatCount)
       put("checklistCount", bundle.checklistCount)
       put("sizeBytes", bundle.sizeBytes)
-      put("note", "Restore inside DeviceGuard VM + AI -> Local Backup.")
+      put("note", "Restore inside DeviceGuard - APK Builder -> Local Backup.")
     }.toString(2).toByteArray(Charsets.UTF_8)
 
     zos.putNextEntry(ZipEntry(MANIFEST_ENTRY))
@@ -214,7 +215,7 @@ class LocalBackupManager(
 
         val dir = File(context.cacheDir, "shared_backups").apply { mkdirs() }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val zipFile = File(dir, "DeviceGuard_VM_AI_PhoneFolder_$stamp.zip")
+        val zipFile = File(dir, "DeviceGuard_APK_Builder_PhoneFolder_$stamp.zip")
 
         var fileCount = 0
         var totalBytes = 0L
@@ -301,7 +302,7 @@ class LocalBackupManager(
           val manifestJson = JSONObject().apply {
             put("formatVersion", BACKUP_FORMAT_VERSION)
             put("type", "PHONE_FOLDER_AND_APP_BACKUP")
-            put("appName", "DeviceGuard VM + AI")
+            put("appName", "DeviceGuard - APK Builder")
             put("folderName", rootName)
             put("createdAtMillis", System.currentTimeMillis())
             put("deviceLabel", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
@@ -311,7 +312,7 @@ class LocalBackupManager(
             put("files", entriesManifest)
             put(
               "androidSandboxNotice",
-              "Standard Android blocks non-root apps from reading other apps' private /data/data storage or OS system images. This archive backs up your selected phone folder plus complete DeviceGuard VM + AI data."
+              "Standard Android blocks non-root apps from reading other apps' private /data/data storage or OS system images. This archive backs up your selected phone folder plus complete DeviceGuard - APK Builder data."
             )
           }.toString(2).toByteArray(Charsets.UTF_8)
 
@@ -383,6 +384,8 @@ class LocalBackupManager(
                 when {
                   name == APP_SNAPSHOT_ENTRY ||
                     name == "app_backup/$APP_SNAPSHOT_ENTRY" ||
+                    name == LEGACY_VM_AI_ENTRY ||
+                    name == "app_backup/$LEGACY_VM_AI_ENTRY" ||
                     name == LEGACY_PULSECORE_ENTRY ||
                     name == "app_backup/$LEGACY_PULSECORE_ENTRY" ||
                     name == LEGACY_APP_SNAPSHOT_ENTRY ||
@@ -403,7 +406,7 @@ class LocalBackupManager(
         }
 
         val payload = snapshotJson
-          ?: throw IllegalStateException("No DeviceGuard VM + AI backup snapshot found inside this ZIP.")
+          ?: throw IllegalStateException("No DeviceGuard - APK Builder backup snapshot found inside this ZIP.")
         restoreFromJsonPayload(payload, expectedChecksum)
       }
     }

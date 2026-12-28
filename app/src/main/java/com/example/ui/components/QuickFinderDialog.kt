@@ -81,6 +81,7 @@ enum class QuickFinderTarget {
   THEME_STUDIO,
   AUDIT_HISTORY,
   REPLAY_TOUR,
+  ROOT_GUIDE,
 }
 
 private enum class QuickFinderCategory(val label: String) {
@@ -132,6 +133,14 @@ private val QuickFinderEntries = listOf(
     title = "Fix & OEM Stock Restore Playbooks",
     subtitle = "Regenerate keystore, clear cache & unroot guides for Pixel/Samsung",
     keywords = "fix restore unroot oem pixel samsung oneplus xiaomi playbook",
+    icon = Icons.Filled.Build,
+  ),
+  QuickFinderEntry(
+    target = QuickFinderTarget.ROOT_GUIDE,
+    category = QuickFinderCategory.SECURITY,
+    title = "Rooting & Bootloader Unlock Guide",
+    subtitle = "Why root, safe fastboot unlock, Magisk boot.img patch & Play Integrity",
+    keywords = "root rooting bootloader unlock magisk patch fastboot adb twrp superuser su",
     icon = Icons.Filled.Build,
   ),
   QuickFinderEntry(
@@ -225,16 +234,16 @@ private val QuickFinderEntries = listOf(
   QuickFinderEntry(
     target = QuickFinderTarget.THEME_STUDIO,
     category = QuickFinderCategory.CUSTOMIZE,
-    title = "Theme Studio (Presets & Custom Colors)",
-    subtitle = "Customize accent, background grids, corners, borders & typography",
-    keywords = "theme preset color accent background gradient dark light font",
+    title = "Theme Studio & UI Density Scale",
+    subtitle = "Resize whole UI (75–130%), presets, accent colors, grids & typography",
+    keywords = "theme preset color accent background gradient dark light font scale size density compact spacious resize",
     icon = Icons.Filled.Palette,
   ),
   QuickFinderEntry(
     target = QuickFinderTarget.REPLAY_TOUR,
     category = QuickFinderCategory.CUSTOMIZE,
     title = "Replay Interactive Welcome Tour",
-    subtitle = "Walk through all DeviceGuard VM + AI pillars with live theme switcher",
+    subtitle = "Walk through all DeviceGuard - APK Builder pillars with live theme switcher",
     keywords = "tour guide onboarding welcome intro help",
     icon = Icons.Filled.RocketLaunch,
   ),
@@ -282,13 +291,13 @@ fun QuickFinderDialog(
         ) {
           Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = "DeviceGuard Quick Finder",
+              text = "DeviceGuard - APK Builder Finder",
               style = MaterialTheme.typography.titleLarge,
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.onBackground,
             )
             Text(
-              text = "Jump straight to any tool, AI mode, sandbox, or setting",
+              text = "Jump straight to APK Builder, root guide, AI, UI scale, or any tool",
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -314,7 +323,7 @@ fun QuickFinderDialog(
               }
             }
           },
-          placeholder = { Text("Search tools, AI modes, Hz, microG, backup…", style = MaterialTheme.typography.bodySmall) },
+          placeholder = { Text("Search APK Builder, root, AI, Hz, UI scale, backup…", style = MaterialTheme.typography.bodySmall) },
           singleLine = true,
           modifier = Modifier
             .fillMaxWidth()

@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.core.builder.SavedApkProject
 import com.example.core.security.FileThreatReport
 import com.example.core.security.MalwareDeviceScanReport
 import com.example.core.security.ThreatActionType
@@ -84,10 +85,17 @@ import java.util.Locale
 fun SecurityLabScreen(
   uiState: SecurityLabUiState,
   history: List<MalwareScanEntity>,
+  savedProjects: List<SavedApkProject> = emptyList(),
   onSelectTab: (LabTab) -> Unit,
   onRunDeepVirusScan: () -> Unit,
   onInspectFile: (android.net.Uri) -> Unit,
   onAnalyzeZip: (android.net.Uri) -> Unit,
+  onSaveCurrentProject: () -> Unit = {},
+  onLoadSavedProject: (SavedApkProject) -> Unit = {},
+  onSendSavedProjectToVm: (SavedApkProject) -> Unit = {},
+  onExportSavedProject: (SavedApkProject, android.net.Uri) -> Unit = { _, _ -> },
+  onShareSavedProject: (SavedApkProject, (File, String, String) -> Unit) -> Unit = { _, _ -> },
+  onDeleteSavedProject: (SavedApkProject) -> Unit = {},
   onSaveBuildKit: (android.net.Uri) -> Unit,
   onShareBuildKit: ((File, String, String) -> Unit) -> Unit,
   onExtractPrebuiltApk: () -> Unit,
@@ -129,10 +137,20 @@ fun SecurityLabScreen(
     if (uri != null) onSaveBuildKit(uri)
   }
 
+  var pendingExportProject by remember { mutableStateOf<SavedApkProject?>(null) }
+
   val saveApkLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.CreateDocument("application/vnd.android.package-archive")
   ) { uri ->
     if (uri != null) onSaveBuiltApk(uri)
+  }
+
+  val exportSavedProjectLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.CreateDocument("application/zip")
+  ) { uri ->
+    val proj = pendingExportProject
+    pendingExportProject = null
+    if (uri != null && proj != null) onExportSavedProject(proj, uri)
   }
 
   Box(
@@ -393,7 +411,17 @@ fun SecurityLabScreen(
             builtApk = uiState.builtApk,
             offlineMode = uiState.offlineMode,
             savedGithubToken = uiState.savedGithubToken,
+            savedProjects = savedProjects,
             onPickZip = { zipProjectPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*")) },
+            onSaveCurrentProject = onSaveCurrentProject,
+            onLoadSavedProject = onLoadSavedProject,
+            onSendSavedProjectToVm = onSendSavedProjectToVm,
+            onExportSavedProject = { project ->
+              pendingExportProject = project
+              exportSavedProjectLauncher.launch(project.fileName)
+            },
+            onShareSavedProject = { project -> onShareSavedProject(project, onShareFile) },
+            onDeleteSavedProject = onDeleteSavedProject,
             onSaveBuildKit = {
               val base = uiState.zipAnalysis?.fileName?.removeSuffix(".zip") ?: "project"
               createKitLauncher.launch("${base}-apk-build-kit.zip")

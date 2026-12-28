@@ -295,7 +295,7 @@ class BackupAndAccountViewModel(
           remediationExecutor.shareFile(
             file = file,
             mimeType = "application/zip",
-            subject = "DeviceGuard VM + AI Local Backup ZIP",
+            subject = "DeviceGuard - APK Builder Local Backup ZIP",
           )
           _uiState.update {
             it.copy(
@@ -373,7 +373,7 @@ class BackupAndAccountViewModel(
     remediationExecutor.shareFile(
       file = file,
       mimeType = "application/zip",
-      subject = "DeviceGuard VM + AI Phone Folder Backup ZIP",
+      subject = "DeviceGuard - APK Builder Phone Folder Backup ZIP",
     )
     _uiState.update {
       it.copy(statusMessage = "Backup ZIP ready! Pick any local folder or app in the share sheet.")

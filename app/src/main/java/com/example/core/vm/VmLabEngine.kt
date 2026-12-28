@@ -325,7 +325,7 @@ class VmLabEngine(private val context: Context) {
         rootNeeded = false,
         minRamGb = 1,
         minStorageGb = 0.2f,
-        description = "Run a real hardware-accelerated Android virtual device on Windows, macOS, or Linux, then install your GitHub-built DeviceGuard VM + AI APK directly into it.",
+        description = "Run a real hardware-accelerated Android virtual device on Windows, macOS, or Linux, then install your GitHub-built DeviceGuard - APK Builder APK directly into it.",
         setupSteps = listOf(
           "Install Android Studio on your PC and open Device Manager.",
           "Create a Pixel virtual device running Android 14/15/16.",
@@ -333,7 +333,7 @@ class VmLabEngine(private val context: Context) {
           "Take an emulator snapshot so you can roll back in 1 second after any test.",
         ),
         copyCommandLabel = "Copy ADB Install Command",
-        copyCommand = "adb install -r DeviceGuard-VM-AI-APK-debug.apk",
+        copyCommand = "adb install -r DeviceGuard-APK-Builder-debug.apk",
         officialUrl = "https://developer.android.com/studio/run/emulator",
         officialLinkLabel = "Android Docs",
       ),

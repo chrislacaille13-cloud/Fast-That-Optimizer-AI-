@@ -39,6 +39,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cloud
@@ -127,6 +128,7 @@ fun AiStudioScreen(
   onSaveImageToGallery: (String) -> Unit,
   onShareImageFile: (File, String, String) -> Unit,
   onSaveGeneratedZip: (String, Uri) -> Unit = { _, _ -> },
+  onSaveProjectToLibrary: (File, String) -> Unit = { _, _ -> },
   onAuditGeneratedZip: (File) -> Unit = {},
   onUpdateOnlineAiConfig: (Boolean, String, String) -> Unit = { _, _, _ -> },
   onCopyText: (String) -> Unit,
@@ -246,7 +248,7 @@ fun AiStudioScreen(
         Spacer(modifier = Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
           Text(
-            text = if (onlineActive) "DeviceGuard AI (Online Boost)" else "Offline Neural AI",
+            text = if (onlineActive) "DeviceGuard - APK Builder AI (Online)" else "Offline Neural AI",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,
@@ -470,15 +472,16 @@ fun AiStudioScreen(
             onRegenerate = onRegenerate,
             onSaveImage = onSaveImageToGallery,
             onShareImage = { path ->
-              onShareImageFile(File(path), "image/png", "DeviceGuard VM + AI Art Synth Image")
+              onShareImageFile(File(path), "image/png", "DeviceGuard - APK Builder Art Synth Image")
             },
             onSaveBuildZip = { path, suggestedName ->
               pendingSaveZipPath = path
               saveZipLauncher.launch("${suggestedName.replace(" ", "_")}_Project.zip")
             },
             onShareBuildZip = { file, appName ->
-              onShareImageFile(file, "application/zip", "DeviceGuard VM + AI App Build — $appName")
+              onShareImageFile(file, "application/zip", "DeviceGuard - APK Builder App Build — $appName")
             },
+            onSaveBuildZipToLibrary = onSaveProjectToLibrary,
             onAuditBuildZip = onAuditGeneratedZip,
           )
         }
@@ -950,6 +953,7 @@ private fun AiMessageBubble(
   onShareImage: (String) -> Unit,
   onSaveBuildZip: (String, String) -> Unit = { _, _ -> },
   onShareBuildZip: (File, String) -> Unit = { _, _ -> },
+  onSaveBuildZipToLibrary: (File, String) -> Unit = { _, _ -> },
   onAuditBuildZip: (File) -> Unit = {},
 ) {
   val palette = LocalIntegrityColors.current
@@ -1065,6 +1069,14 @@ private fun AiMessageBubble(
                     Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     ButtonLabel("Share .zip")
+                  }
+                  GuardOutlinedButton(
+                    onClick = { onSaveBuildZipToLibrary(zipFile, appName) },
+                    modifier = Modifier.testTag("ai_save_project_library_button"),
+                  ) {
+                    Icon(Icons.Filled.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    ButtonLabel("Save Project")
                   }
                   GuardOutlinedButton(
                     onClick = { onAuditBuildZip(zipFile) },

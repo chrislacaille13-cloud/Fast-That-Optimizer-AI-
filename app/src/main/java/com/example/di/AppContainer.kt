@@ -9,6 +9,7 @@ import com.example.core.backup.CloudSyncClient
 import com.example.core.backup.LocalBackupManager
 import com.example.core.benchmark.PerformanceBenchmarkEngine
 import com.example.core.builder.GitHubCloudApkBuilder
+import com.example.core.builder.SavedApkProjectRepository
 import com.example.core.builder.ZipProjectAnalyzer
 import com.example.core.care.DeviceCareMonitor
 import com.example.core.optimizer.OptimizerEngine
@@ -39,6 +40,7 @@ class AppContainer(context: Context) {
   val malwareScannerEngine: MalwareScannerEngine = MalwareScannerEngine(appContext)
   val zipProjectAnalyzer: ZipProjectAnalyzer = ZipProjectAnalyzer(appContext)
   val gitHubCloudApkBuilder: GitHubCloudApkBuilder = GitHubCloudApkBuilder(appContext)
+  val savedApkProjectRepository: SavedApkProjectRepository = SavedApkProjectRepository(appContext)
   val optimizerEngine: OptimizerEngine = OptimizerEngine(appContext)
   val benchmarkEngine: PerformanceBenchmarkEngine = PerformanceBenchmarkEngine(appContext)
   val deviceCareMonitor: DeviceCareMonitor = DeviceCareMonitor(appContext)

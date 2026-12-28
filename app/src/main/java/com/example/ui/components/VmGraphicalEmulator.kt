@@ -799,7 +799,8 @@ private fun VmEmulatorChassis(
                         }
                       },
                       onDeepProbe = { path ->
-                        onRunCommand("apkprobe $path")
+                        val cmd = if (path.lowercase(Locale.US).endsWith(".zip")) "zip2apk $path" else "apkprobe $path"
+                        onRunCommand(cmd)
                         openApp(EmulatorAppId.TERMINAL)
                       },
                     )
@@ -1501,9 +1502,9 @@ private fun EmbeddedTerminalApp(
       horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       val chips = if (instance.profile == VmProfileType.WINDOWS) {
-        listOf("help", "dir", "systeminfo", "dryrun", "cls")
+        listOf("help", "zip2apk", "dir", "systeminfo", "dryrun", "cls")
       } else {
-        listOf("help", "ls -la", "free -h", "dryrun", "clear")
+        listOf("help", "zip2apk", "ls -la", "free -h", "dryrun", "clear")
       }
       chips.forEach { qc ->
         Surface(
@@ -1662,8 +1663,9 @@ private fun EmulatorApkLabApp(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             Text(apk.name, color = Color.White, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val isZip = apk.name.lowercase(Locale.US).endsWith(".zip")
             TextButton(onClick = { onDeepProbe(apk.virtualPath) }) {
-              Text("DEX/ABI Probe", color = Color(0xFF60A5FA), style = MaterialTheme.typography.labelSmall)
+              Text(if (isZip) "zip2apk" else "DEX/ABI Probe", color = Color(0xFF60A5FA), style = MaterialTheme.typography.labelSmall)
             }
             Text("Inspect", color = Color(0xFF34D399), style = MaterialTheme.typography.labelSmall)
           }

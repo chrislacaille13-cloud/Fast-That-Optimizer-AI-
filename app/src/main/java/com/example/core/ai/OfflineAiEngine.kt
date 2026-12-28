@@ -162,13 +162,22 @@ class OfflineAiEngine(private val context: Context) {
     val scored = allChunks.map { chunk ->
       val cosScore = cosine(queryVec, chunk.vector)
       val bm25 = bm25Score(queryTokens, chunk)
-      val userBoost = if (chunk.isUserTrained) 0.12f else 0f
-      val combined = cosScore * 0.58f + (bm25 / (bm25 + 2.5f)) * 0.42f + userBoost
-      chunk to combined
-    }.sortedByDescending { it.second }
+      val userBoost = if (chunk.isUserTrained) 0.10f else 0f
+      val combined = cosScore * 0.62f + (bm25 / (bm25 + 2.5f)) * 0.38f + userBoost
+      Triple(chunk, combined, cosScore) to bm25
+    }.sortedByDescending { it.first.second }
 
-    val topMatches = scored.take(4).filter { it.second > 0.14f }
-    val topCos = topMatches.firstOrNull()?.let { cosine(queryVec, it.first.vector) } ?: 0f
+    // Strict relevance gate: prevent cos=0.12 noise from leaking into answers
+    val topMatches = scored
+      .filter { (triple, bm25) ->
+        val (chunk, _, cos) = triple
+        cos >= 0.28f || (chunk.isUserTrained && cos >= 0.22f) || (bm25 >= 2.2f && cos >= 0.20f)
+      }
+      .take(4)
+      .map { (triple, _) -> triple.first to triple.second }
+    val topCos = scored.firstOrNull { (triple, _) ->
+      topMatches.any { it.first.id == triple.first.id }
+    }?.first?.third ?: 0f
 
     // 3. Execute specialized symbolic/analytic engine based on intent
     var builtProject: GeneratedAppProject? = null
@@ -235,12 +244,19 @@ class OfflineAiEngine(private val context: Context) {
     val lower = prompt.lowercase(Locale.US)
     val scores = EnumMapCompat.scores()
 
-    // Explicit mode bias
+    // Explicit mode bias (kept moderate so natural questions can route to the right engine)
     when (modeId) {
-      "virus" -> scores[ReasoningIntent.SECURITY_TRIAGE] = (scores[ReasoningIntent.SECURITY_TRIAGE] ?: 0f) + 1.4f
+      "virus" -> scores[ReasoningIntent.SECURITY_TRIAGE] = (scores[ReasoningIntent.SECURITY_TRIAGE] ?: 0f) + 0.6f
       "fixer" -> scores[ReasoningIntent.CODE_ANALYZER] = (scores[ReasoningIntent.CODE_ANALYZER] ?: 0f) + 1.4f
       "builder" -> scores[ReasoningIntent.APP_ARCHITECT] = (scores[ReasoningIntent.APP_ARCHITECT] ?: 0f) + 1.5f
     }
+
+    val isGeneralQuestion = Regex("""^\s*(what|why|how|who|when|where|can|should|is|are|do|does|explain|tell me|hi|hello|hey)\b""")
+      .containsMatchIn(lower)
+    val hasThreatEvidence = Regex("""\b(eicar|sha256|sha-256|trojan|spyware|adware|dropper|phishing|bind_accessibility_service|system_alert_window|read_sms|receive_sms|request_install_packages|attached context|scan report|virus scan|malware report|zip-slip)\b""")
+      .containsMatchIn(lower)
+    val isAuditStatusQuery = Regex("""\b(audit|score|trust score|my phone|my device|fail|warn|caution)\b""")
+      .containsMatchIn(lower)
 
     // Symbolic math detection
     val hasMathOps = Regex("""\d+\s*[\+\-\*\/\^%]\s*\d+""").containsMatchIn(lower) ||
@@ -260,9 +276,13 @@ class OfflineAiEngine(private val context: Context) {
       scores[ReasoningIntent.CODE_ANALYZER] = (scores[ReasoningIntent.CODE_ANALYZER] ?: 0f) + 2.2f
     }
 
-    // Security triage detection
-    if (Regex("""\b(virus|malware|trojan|spyware|apk|eicar|sha256|sha-256|permission|root|magisk|integrity|cert|spoof|phishing|attached context)\b""").containsMatchIn(lower)) {
-      scores[ReasoningIntent.SECURITY_TRIAGE] = (scores[ReasoningIntent.SECURITY_TRIAGE] ?: 0f) + 2.1f
+    // Security triage detection: only trigger strongly on actual threat signals / scan reports
+    if (hasThreatEvidence) {
+      scores[ReasoningIntent.SECURITY_TRIAGE] = (scores[ReasoningIntent.SECURITY_TRIAGE] ?: 0f) + 2.4f
+    } else if (Regex("""\b(virus|malware|spoof|user ca|certificate)\b""").containsMatchIn(lower) && !isGeneralQuestion) {
+      scores[ReasoningIntent.SECURITY_TRIAGE] = (scores[ReasoningIntent.SECURITY_TRIAGE] ?: 0f) + 1.8f
+    } else if (isAuditStatusQuery && ("security" in lower || "safe" in lower || "risk" in lower)) {
+      scores[ReasoningIntent.SECURITY_TRIAGE] = (scores[ReasoningIntent.SECURITY_TRIAGE] ?: 0f) + 1.4f
     }
 
     // App builder detection
@@ -271,12 +291,14 @@ class OfflineAiEngine(private val context: Context) {
     }
 
     // Shell command helper
-    if (Regex("""\b(bash|linux|termux|proot|adb|terminal|ubuntu|command|powershell|cmd|chmod|grep|awk)\b""").containsMatchIn(lower)) {
+    if (Regex("""\b(bash|linux|termux|proot|adb|fastboot|terminal|ubuntu|command|powershell|cmd|chmod|grep|awk)\b""").containsMatchIn(lower)) {
       scores[ReasoningIntent.SHELL_HELPER] = (scores[ReasoningIntent.SHELL_HELPER] ?: 0f) + 2.0f
     }
 
     // Device / battery / RAM advisor
-    if (Regex("""\b(battery|ram|memory|storage|fps|refresh|hz|gaming|thermal|overheat|microg|revanced|vm|sandbox|phone)\b""").containsMatchIn(lower)) {
+    if (Regex("""\b(battery|ram|memory|storage|fps|refresh|hz|gaming|thermal|overheat|microg|revanced|vm|sandbox|phone)\b""").containsMatchIn(lower) &&
+      !Regex("""\b(root|magisk|bootloader|unroot)\b""").containsMatchIn(lower)
+    ) {
       scores[ReasoningIntent.DEVICE_ADVISOR] = (scores[ReasoningIntent.DEVICE_ADVISOR] ?: 0f) + 1.8f
     }
 
@@ -285,7 +307,8 @@ class OfflineAiEngine(private val context: Context) {
       scores[ReasoningIntent.CREATIVE_MARKOV] = (scores[ReasoningIntent.CREATIVE_MARKOV] ?: 0f) + 2.1f
     }
 
-    scores[ReasoningIntent.HYBRID_RAG] = (scores[ReasoningIntent.HYBRID_RAG] ?: 0f) + 1.0f
+    // Hybrid RAG wins cleanly for conceptual questions ("why root?", "how does Play Integrity work?", etc.)
+    scores[ReasoningIntent.HYBRID_RAG] = (scores[ReasoningIntent.HYBRID_RAG] ?: 0f) + if (isGeneralQuestion) 1.7f else 1.1f
 
     // Softmax normalization
     val maxLogit = scores.values.maxOrNull() ?: 0f
@@ -551,13 +574,35 @@ class OfflineAiEngine(private val context: Context) {
       advice += "Open the Restore tab and tackle FAIL checks before WARN items, then tap Re-verify."
     }
 
+    // If no concrete threat red flags were matched, answer directly instead of dumping a rigid telemetry template
+    if (redFlags.isEmpty() && advice.isEmpty()) {
+      return buildString {
+        if (ragDocs.isNotEmpty()) {
+          appendLine(ragDocs.first().body)
+          if (ragDocs.size > 1) {
+            appendLine()
+            appendLine("Related Guidance:")
+            ragDocs.drop(1).take(2).forEach { appendLine("• ${it.title}: ${it.body.take(220)}") }
+          }
+        } else {
+          appendLine("No known malware or high-risk permission indicators were detected in your message.")
+          if (!liveDeviceSummary.isNullOrBlank() && ("scan" in lower || "status" in lower || "score" in lower || "device" in lower)) {
+            appendLine()
+            appendLine("Current Device Snapshot: $liveDeviceSummary")
+          }
+          appendLine()
+          appendLine("To run a real security triage, paste an APK permission list, Virus Lab scan report, SHA-256 hash, or stacktrace — or ask a direct question about rooting, Play Integrity, microG, or Gradle builds.")
+        }
+      }.trim()
+    }
+
     return buildString {
       val level = when {
         redFlags.size >= 2 -> "HIGH ATTENTION"
         redFlags.size == 1 -> "MODERATE / VERIFY"
         else -> "INFO / GUIDANCE"
       }
-      appendLine("Offline Security Triage — Level: $level")
+      appendLine("Security Triage — Level: $level")
       if (!liveDeviceSummary.isNullOrBlank()) {
         appendLine("Host Audit Snapshot: $liveDeviceSummary")
       }
@@ -573,7 +618,7 @@ class OfflineAiEngine(private val context: Context) {
       }
       if (ragDocs.isNotEmpty()) {
         appendLine()
-        appendLine("Knowledge Base Match:")
+        appendLine("Relevant Knowledge:")
         ragDocs.take(2).forEach { appendLine("• ${it.title}: ${it.body}") }
       }
     }.trim()
@@ -683,28 +728,47 @@ class OfflineAiEngine(private val context: Context) {
     historyPairs: List<Pair<String, String>>,
     liveDeviceSummary: String?,
   ): String = buildString {
+    val lower = prompt.lowercase(Locale.US).trim()
+    val isGreeting = Regex("""^(hi|hello|hey|yo|sup|good morning|good evening|good afternoon)\b[!.? ]*$""")
+      .matches(lower)
+
+    if (isGreeting) {
+      appendLine("Hello! I am DeviceGuard's offline neural engine running 100% on your device.")
+      appendLine()
+      appendLine("What I can help with right now:")
+      appendLine("• Android rooting, bootloader unlocking, Magisk & Play Integrity")
+      appendLine("• Building or debugging Android/Kotlin/Gradle projects & ZIP → APK workflows")
+      appendLine("• Triaging Virus Lab reports, APK permissions & SHA-256 hashes")
+      appendLine("• Math & base conversions (e.g. 3x + 5 = 20, factor 360, 0xFF)")
+      appendLine("• Summarizing long text or learning your own notes via 'Train Brain'")
+      return@buildString
+    }
+
     if (matches.isNotEmpty()) {
       val best = matches.first().first
+      appendLine(best.title)
+      appendLine()
       appendLine(best.body)
       if (matches.size > 1) {
         appendLine()
-        appendLine("Additional Context:")
-        matches.drop(1).take(2).forEach { (chunk, score) ->
-          appendLine("• ${chunk.title} (${String.format(Locale.US, "%.2f", score)}): ${chunk.body.take(240)}")
+        appendLine("Related Topics:")
+        matches.drop(1).take(2).forEach { (chunk, _) ->
+          appendLine("• ${chunk.title}: ${chunk.body.take(220)}")
         }
       }
     } else {
-      appendLine("I analyzed your prompt locally across ${builtInChunks.size + userChunks.size} indexed knowledge vectors and ${idfMap.size} vocabulary terms.")
-      if (!liveDeviceSummary.isNullOrBlank()) {
-        appendLine("• Current device audit: $liveDeviceSummary")
+      appendLine("I searched ${builtInChunks.size + userChunks.size} local knowledge entries (${idfMap.size} terms) and did not find a high-confidence match for that exact question — so I won't guess or show unrelated results.")
+      if (!liveDeviceSummary.isNullOrBlank() && Regex("""\b(my phone|device|status|ram|battery|storage|score|audit)\b""").containsMatchIn(lower)) {
+        appendLine()
+        appendLine("Live Device Snapshot: $liveDeviceSummary")
       }
       if (historyPairs.isNotEmpty()) {
-        appendLine("• Active conversation turns in memory: ${historyPairs.size}")
+        appendLine("Conversation turns in context: ${historyPairs.size}")
       }
       appendLine()
-      appendLine("Tip: You can teach this offline model new facts anytime using the 'Train Brain' button in the top bar (paste notes, guides, or code — it immediately embeds & indexes them on-device!), or try math (3x + 5 = 20), code/log debugging, or summarizing long text.")
+      appendLine("Try phrasing with keywords like 'root', 'bootloader', 'Play Integrity', 'microG', 'ZIP to APK', 'Gradle', 'permissions', or teach me custom notes using 'Train Brain' in the top bar.")
     }
-  }
+  }.trim()
 
   private fun sampleTrigramContinuation(seed: List<String>, maxWords: Int): String {
     if (trigramModel.isEmpty()) return "Local trigram memory is empty."
@@ -1069,6 +1133,36 @@ class OfflineAiEngine(private val context: Context) {
         "Computer Science",
         "Algorithms, Big-O Complexity & Cryptography Basics",
         "Hash tables offer O(1) average lookup; binary search is O(log n); merge sort and quicksort average O(n log n). SHA-256 outputs a 256-bit cryptographic digest used to verify APK integrity without alteration.",
+      ),
+      Triple(
+        "Rooting",
+        "Why People Root Android & Key Trade-Offs",
+        "People root Android for full backups (Neo Backup), system-wide ad blocking, custom kernels/ROMs, deeper privacy & firewall controls (AFWall+), and removing carrier bloatware. Trade-offs: unlocking the bootloader wipes user data, may void warranty, can trigger banking/Play Integrity checks, and increases risk if you grant root to untrusted apps.",
+      ),
+      Triple(
+        "Rooting",
+        "Safe Step-by-Step Bootloader Unlock & Magisk Rooting",
+        "1. Back up all data (unlocking wipes the phone).\n2. Enable Developer Options → OEM Unlocking & USB Debugging.\n3. Reboot to bootloader: adb reboot bootloader.\n4. Unlock: fastboot flashing unlock (Pixel/modern) or follow OEM token process.\n5. Download the exact matching factory firmware for your build number and extract boot.img (or init_boot.img on Pixel 7+/Android 13+).\n6. Patch boot.img/init_boot.img inside official Magisk from GitHub.\n7. Flash via fastboot: fastboot flash boot magisk_patched.img (or fastboot flash init_boot magisk_patched.img) and reboot. Open the Root & Bootloader Guide on the Home or Fix tab for full OEM steps.",
+      ),
+      Triple(
+        "Rooting",
+        "Play Integrity, StrongBox/TEE & Unrooting Safely",
+        "Unlocking the bootloader switches Android Verified Boot to orange/yellow state and breaks hardware-backed STRONG_INTEGRITY. Banking apps, Google Wallet, and some games may refuse to run. To restore stock integrity: uninstall Magisk (Restore Images), flash stock boot.img/init_boot.img (and full factory image), confirm the phone boots cleanly, then relock the bootloader with fastboot flashing lock (WARNING: only relock on 100% unmodified stock firmware or you risk a brick!).",
+      ),
+      Triple(
+        "APK Lab",
+        "Turning a Project ZIP into a Real APK",
+        "DeviceGuard APK Lab gives you 3 real ways to convert ZIPs to APKs: (1) Extract bundled .apk files offline in one tap. (2) Compile raw Android/Flutter/React Native source ZIPs into real .apk artifacts directly via GitHub Actions in-app, then save, share, or scan them. (3) Copy the generated build-apk-local.sh script and run zip2apk inside a Termux/Linux VM environment.",
+      ),
+      Triple(
+        "App Settings",
+        "Full UI Density Scaling & Theme Studio",
+        "To resize the entire interface (cards, buttons, icons, padding, and text — not just fonts), open Settings → Theme → Full UI Density & Scale. Pick Compact (85%), Standard (100%), Spacious (115%), or drag the slider from 75% to 130%. DeviceGuard updates Compose LocalDensity live and saves your choice automatically.",
+      ),
+      Triple(
+        "Updates",
+        "GitHub Self-Update & App Health Self-Check",
+        "Open Settings → GitHub Self-Update to check your connected GitHub repository for newer release tags, read release notes, and download APK updates directly. Tap Self-Diagnosis to verify local Keystore, DataStore, network readiness, and storage health on-device.",
       ),
     )
   }

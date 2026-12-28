@@ -31,6 +31,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.ExpandLess
@@ -73,6 +75,7 @@ import com.example.data.ScanDepth
 import com.example.data.ThemeMode
 import com.example.data.UserSettings
 import com.example.ui.components.ButtonLabel
+import com.example.ui.components.GuardButton
 import com.example.ui.components.GuardIconButton
 import com.example.ui.components.GuardOutlinedButton
 import com.example.ui.components.GuardTextButton
@@ -106,10 +109,13 @@ fun SettingsScreen(
   onSetCardBorderStyle: (CardBorderStyle) -> Unit = {},
   onSetSurfaceOpacity: (Float) -> Unit = {},
   onSetFontScalePreset: (FontScalePreset) -> Unit = {},
+  onSetUiScale: (Float) -> Unit = {},
   onSetUseMonospaceHeaders: (Boolean) -> Unit = {},
   onApplyThemePreset: (FullThemePreset) -> Unit = {},
   onResetAllTheme: () -> Unit = {},
   onSetOfflineMode: (Boolean) -> Unit = {},
+  onSetPerformanceMode: (com.example.data.PerformanceMode) -> Unit = {},
+  onQuickFastOptimize: () -> Unit = {},
   onOpenWifiSettings: () -> Unit = {},
   onSetAutoScan: (Boolean) -> Unit,
   onSetScanDepth: (ScanDepth) -> Unit,
@@ -121,6 +127,8 @@ fun SettingsScreen(
   onResetChecklists: () -> Unit,
   onClearHistory: () -> Unit,
   onOpenBackup: () -> Unit = {},
+  onOpenRestore: () -> Unit = {},
+  onOpenRootGuide: () -> Unit = onOpenRestore,
   onReplayOnboarding: () -> Unit = {},
   initialCategoryName: String? = null,
   modifier: Modifier = Modifier,
@@ -377,6 +385,76 @@ fun SettingsScreen(
         }
       }
 
+      // Performance Mode Switcher Card (moved off Home page into Settings)
+      if (selectedCategory == SettingsCategory.ALL || selectedCategory == SettingsCategory.NETWORK) {
+      item {
+        Surface(
+          color = MaterialTheme.colorScheme.surfaceContainer,
+          shape = MaterialTheme.shapes.large,
+          border = BorderStroke(1.dp, palette.cardBorder),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                Icon(
+                  imageVector = Icons.Filled.Bolt,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column {
+                  Text(
+                    text = "Performance Mode",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                  )
+                  Text(
+                    text = settings.performanceMode.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  )
+                }
+              }
+            }
+            Row(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            ) {
+              com.example.data.PerformanceMode.entries.forEach { mode ->
+                FilterChip(
+                  selected = settings.performanceMode == mode,
+                  onClick = { onSetPerformanceMode(mode) },
+                  label = { Text(mode.label, maxLines = 1, softWrap = false) },
+                  colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                  ),
+                  modifier = Modifier.testTag("settings_perf_mode_${mode.name.lowercase(Locale.US)}"),
+                )
+              }
+            }
+            GuardOutlinedButton(
+              onClick = onQuickFastOptimize,
+              modifier = Modifier.fillMaxWidth().testTag("settings_quick_boost_button"),
+            ) {
+              Icon(Icons.Filled.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(6.dp))
+              ButtonLabel("Run Fast Boost")
+            }
+          }
+        }
+      }
+      }
+
       // Offline Mode Card (cuts all outbound network calls inside this app)
       if (selectedCategory == SettingsCategory.ALL || selectedCategory == SettingsCategory.NETWORK) {
       item {
@@ -429,7 +507,7 @@ fun SettingsScreen(
               )
             }
             Text(
-              text = "Android blocks non-root apps from flipping your phone's Wi-Fi radio directly. This switch cuts all outbound network access inside DeviceGuard VM + AI. Use the button below to also disconnect system Wi-Fi.",
+              text = "Android blocks non-root apps from flipping your phone's Wi-Fi radio directly. This switch cuts all outbound network access inside DeviceGuard - APK Builder. Use the button below to also disconnect system Wi-Fi.",
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -520,6 +598,7 @@ fun SettingsScreen(
           onSetCardBorderStyle = onSetCardBorderStyle,
           onSetSurfaceOpacity = onSetSurfaceOpacity,
           onSetFontScalePreset = onSetFontScalePreset,
+          onSetUiScale = onSetUiScale,
           onSetUseMonospaceHeaders = onSetUseMonospaceHeaders,
           onApplyPreset = onApplyThemePreset,
           onResetAllTheme = onResetAllTheme,
@@ -826,7 +905,7 @@ fun SettingsScreen(
               Spacer(modifier = Modifier.width(12.dp))
               Column {
                 Text(
-                  text = "DeviceGuard VM + AI v${BuildConfig.VERSION_NAME}",
+                  text = "DeviceGuard - APK Builder v${BuildConfig.VERSION_NAME}",
                   style = MaterialTheme.typography.titleMedium,
                   color = MaterialTheme.colorScheme.onBackground,
                 )
@@ -851,6 +930,59 @@ fun SettingsScreen(
                 .testTag("settings_replay_tour_button"),
             ) {
               ButtonLabel("Replay Welcome Tour & Intro")
+            }
+          }
+        }
+      }
+
+      // Rooting & Bootloader Unlocking Master Guide launcher
+      item {
+        Surface(
+          color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.40f),
+          shape = MaterialTheme.shapes.large,
+          border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f)),
+          modifier = Modifier.fillMaxWidth(),
+        ) {
+          Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                  .size(40.dp)
+                  .background(MaterialTheme.colorScheme.tertiary, RoundedCornerShape(10.dp)),
+              ) {
+                Icon(
+                  imageVector = Icons.Filled.Build,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.onTertiary,
+                  modifier = Modifier.size(22.dp),
+                )
+              }
+              Spacer(modifier = Modifier.width(12.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = "Rooting & Bootloader Master Guide",
+                  style = MaterialTheme.typography.titleMedium,
+                  color = MaterialTheme.colorScheme.onBackground,
+                  fontWeight = FontWeight.Bold,
+                )
+                Text(
+                  text = "Why root, safe fastboot unlocking, Magisk boot.img patching & Play Integrity fixes",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            GuardButton(
+              onClick = onOpenRootGuide,
+              modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_open_root_guide_button"),
+            ) {
+              Icon(Icons.Filled.Build, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(6.dp))
+              ButtonLabel("Open Rooting & Bootloader Guide")
             }
           }
         }

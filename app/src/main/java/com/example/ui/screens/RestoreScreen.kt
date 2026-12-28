@@ -95,6 +95,7 @@ fun RestoreScreen(
   onCopyCommand: (String) -> Unit,
   onRunScan: () -> Unit,
   onDismissRescanPrompt: () -> Unit,
+  onOpenRootGuide: () -> Unit = {},
   onBack: (() -> Unit)? = null,
   resetTick: Int = 0,
   modifier: Modifier = Modifier,
@@ -338,7 +339,7 @@ fun RestoreScreen(
           QuickToolRow(
             icon = Icons.Filled.Key,
             title = "Reset Hardware Keystore",
-            subtitle = "Delete & regenerate DeviceGuard VM + AI EC key in TEE/StrongBox, then re-verify",
+            subtitle = "Delete & regenerate DeviceGuard - APK Builder EC key in TEE/StrongBox, then re-verify",
             actionLabel = stringResource(R.string.action_apply),
             accent = palette.info,
             onClick = { onExecuteAction(RemediationActionType.RESET_APP_KEYSTORE, null) },
@@ -347,7 +348,7 @@ fun RestoreScreen(
           QuickToolRow(
             icon = Icons.Filled.CleaningServices,
             title = "Clear Diagnostic Cache",
-            subtitle = "Purge temporary local diagnostic files stored by DeviceGuard VM + AI",
+            subtitle = "Purge temporary local diagnostic files stored by DeviceGuard - APK Builder",
             actionLabel = stringResource(R.string.action_apply),
             accent = palette.pass,
             onClick = { onExecuteAction(RemediationActionType.CLEAR_APP_CACHE, null) },
@@ -431,60 +432,45 @@ fun RestoreScreen(
         }
       }
 
-      // Master Rooting & Bootloader Unlocking Guide
-      item {
-        SectionHeader(
-          eyebrow = "Advanced Superuser & Root Guide",
-          title = "How to Root & Unlock Safely",
-        )
-      }
-
+      // Dedicated Root & Bootloader Guide Launcher
       item {
         Surface(
-          color = MaterialTheme.colorScheme.surfaceContainer,
+          color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.42f),
           shape = MaterialTheme.shapes.large,
-          border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
-          modifier = Modifier.fillMaxWidth(),
+          border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)),
+          modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpenRootGuide)
+            .testTag("restore_open_root_guide"),
         ) {
-          Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              Icon(
-                imageVector = Icons.Filled.DeveloperMode,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
-              )
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(14.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Filled.DeveloperMode,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.tertiary,
+              modifier = Modifier.size(22.dp),
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = "Why Root & Complete Step-by-Step Guide",
-                style = MaterialTheme.typography.titleMedium,
+                text = "Root & Bootloader Guide (Dedicated Page)",
+                style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
               )
+              Text(
+                text = "Pre-root checklist, copyable fastboot/Magisk commands, OEM notes & Play Integrity safety.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
             }
-            Text(
-              text = "Why people root: Full superuser access to /system & /vendor, system-wide root ad-blocking, deep local app/APK backups, custom ROMs, and advanced kernel/GPU tuning.",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            HorizontalDivider(color = palette.cardBorder)
-            Text(
-              text = "Safe Step-by-Step Rooting & Unlocking Workflow:",
-              style = MaterialTheme.typography.labelMedium,
-              fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-              text = "1. Unlock Bootloader: Enable Developer Options (tap Build Number 7 times). Turn on OEM Unlocking & USB Debugging. Connect to PC and run `adb reboot bootloader` -> `fastboot flashing unlock` (Note: Wipes user data!).\n" +
-                "2. Extract Stock Boot Image: Download official factory firmware matching your exact build number. Extract boot.img (or init_boot.img on Android 13+).\n" +
-                "3. Patch Boot Image: Install Magisk APK on your phone, tap Install -> Select and Patch a File, and select your boot.img.\n" +
-                "4. Flash Patched Boot: Reboot phone to fastboot mode (`adb reboot bootloader`) and run `fastboot flash boot magisk_patched.img`.\n" +
-                "5. Verify & Mitigate: Open Magisk or DeviceGuard VM + AI to verify root access. Configure DenyList and install Play Integrity Fix to keep banking apps working.",
-              style = MaterialTheme.typography.bodySmall,
-              color = MaterialTheme.colorScheme.onSurface,
-            )
+            Spacer(modifier = Modifier.width(8.dp))
+            GuardOutlinedButton(onClick = onOpenRootGuide) {
+              ButtonLabel("Open")
+            }
           }
         }
       }

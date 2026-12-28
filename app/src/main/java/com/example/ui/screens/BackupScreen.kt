@@ -281,7 +281,7 @@ fun BackupScreen(
             GuardButton(
               onClick = {
                 val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-                saveAppZipLauncher.launch("DeviceGuard_VM_AI_Backup_$stamp.zip")
+                saveAppZipLauncher.launch("DeviceGuard_APK_Builder_Backup_$stamp.zip")
               },
               enabled = !uiState.isBusy,
               modifier = Modifier

@@ -107,6 +107,7 @@ fun VerifyScreen(
   onDismissRescanPrompt: () -> Unit,
   onOpenChecksWithFilter: (CheckFilter) -> Unit,
   onOpenRestore: () -> Unit,
+  onOpenRootGuide: () -> Unit = onOpenRestore,
   onOpenApps: () -> Unit = {},
   onOpenHistory: () -> Unit,
   onOpenSettings: () -> Unit,
@@ -298,7 +299,7 @@ fun VerifyScreen(
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-              text = "Quick Finder: jump to any tool, AI mode, Hz, or theme…",
+              text = "Search APK Builder, root guide, AI, UI scale…",
               style = MaterialTheme.typography.bodySmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
               maxLines = 1,
@@ -311,120 +312,12 @@ fun VerifyScreen(
               shape = RoundedCornerShape(999.dp),
             ) {
               Text(
-                text = "17 Tools",
+                text = "18 Tools",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
               )
             }
-          }
-        }
-      }
-
-      // Compact Performance Mode & 1-Tap Fast Boost Strip
-      item {
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          modifier = Modifier.fillMaxWidth(),
-        ) {
-          Surface(
-            color = if (fastHome) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f) else MaterialTheme.colorScheme.surfaceContainer,
-            shape = MaterialTheme.shapes.medium,
-            border = BorderStroke(1.dp, if (fastHome) MaterialTheme.colorScheme.primary else palette.cardBorder),
-            modifier = Modifier
-              .weight(1f)
-              .clickable(onClick = onCyclePerformanceMode)
-              .testTag("home_perf_mode_toggle"),
-          ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            ) {
-              Icon(
-                imageVector = if (performanceMode == com.example.data.PerformanceMode.GAMING) Icons.Filled.SportsEsports else Icons.Filled.Bolt,
-                contentDescription = null,
-                tint = if (fastHome) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-              )
-              Spacer(modifier = Modifier.width(8.dp))
-              Text(
-                text = "Mode: ${performanceMode.label}",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-          }
-          Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = MaterialTheme.shapes.medium,
-            border = BorderStroke(1.dp, palette.cardBorder),
-            modifier = Modifier
-              .clickable(onClick = onQuickFastOptimize)
-              .testTag("home_quick_boost_button"),
-          ) {
-            Row(
-              verticalAlignment = Alignment.CenterVertically,
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            ) {
-              Icon(
-                imageVector = Icons.Filled.Bolt,
-                contentDescription = null,
-                tint = palette.pass,
-                modifier = Modifier.size(18.dp),
-              )
-              Spacer(modifier = Modifier.width(4.dp))
-              Text("Fast Boost", style = MaterialTheme.typography.labelLarge, color = palette.pass)
-            }
-          }
-        }
-      }
-
-      // One-tap Offline Mode Cutoff Strip
-      item {
-        Surface(
-          color = if (offlineMode) palette.warnContainer.copy(alpha = 0.4f) else MaterialTheme.colorScheme.surfaceContainer,
-          shape = MaterialTheme.shapes.medium,
-          border = BorderStroke(1.dp, if (offlineMode) palette.warn else palette.cardBorder),
-          modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onToggleOfflineMode(!offlineMode) }
-            .testTag("home_offline_mode_toggle"),
-        ) {
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-          ) {
-            Icon(
-              imageVector = if (offlineMode) Icons.Filled.WifiOff else Icons.Filled.Wifi,
-              contentDescription = if (offlineMode) "Offline Mode enabled" else "Online",
-              tint = if (offlineMode) palette.warn else palette.pass,
-              modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = if (offlineMode) "Offline Mode: ON (App Network Blocked)" else "Offline Mode: OFF",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-              Text(
-                text = if (offlineMode) "Ping tests & external links are blocked inside this app" else "Tap to cut all outbound network access inside this app",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-            Text(
-              text = if (offlineMode) "OFFLINE" else "ONLINE",
-              style = MaterialTheme.typography.labelSmall,
-              fontWeight = FontWeight.Bold,
-              color = if (offlineMode) palette.warn else palette.pass,
-            )
           }
         }
       }
@@ -865,6 +758,79 @@ fun VerifyScreen(
               }
             }
           }
+
+          // Prominent 1-Tap Root & Bootloader Master Guide card
+          Surface(
+            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.42f),
+            shape = MaterialTheme.shapes.large,
+            border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.58f)),
+            modifier = Modifier
+              .fillMaxWidth()
+              .clickable(onClick = onOpenRootGuide)
+              .testTag("verify_open_root_guide"),
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.padding(14.dp),
+            ) {
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                  .size(42.dp)
+                  .background(MaterialTheme.colorScheme.tertiary, MaterialTheme.shapes.medium),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.AdminPanelSettings,
+                  contentDescription = "Open Root & Bootloader Guide",
+                  tint = MaterialTheme.colorScheme.onTertiary,
+                  modifier = Modifier.size(22.dp),
+                )
+              }
+              Spacer(modifier = Modifier.width(12.dp))
+              Column(modifier = Modifier.weight(1f)) {
+                Row(
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  Text(
+                    text = "Root & Bootloader Guide",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                  Surface(
+                    color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(999.dp),
+                  ) {
+                    Text(
+                      text = "STEP-BY-STEP",
+                      style = MaterialTheme.typography.labelSmall,
+                      fontWeight = FontWeight.Bold,
+                      color = MaterialTheme.colorScheme.tertiary,
+                      modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                  }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                  text = "Why root, fastboot unlock, Magisk boot.img patching, Play Integrity & safe unrooting.",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              Spacer(modifier = Modifier.width(8.dp))
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = "Open Guide",
+                tint = MaterialTheme.colorScheme.tertiary,
+                modifier = Modifier.size(18.dp),
+              )
+            }
+          }
         }
       }
 
@@ -1009,7 +975,7 @@ fun VerifyScreen(
             profile = scan.profile,
             onCopySpecs = {
               val summary = buildString {
-                appendLine("DeviceGuard VM + AI — Hardware Snapshot")
+                appendLine("DeviceGuard - APK Builder — Hardware Snapshot")
                 appendLine("Device: ${scan.profile.manufacturer} ${scan.profile.model} (${scan.profile.device})")
                 appendLine("Android: ${scan.profile.androidVersion} (SDK ${scan.profile.sdkInt})")
                 appendLine("Security Patch: ${scan.profile.securityPatch}")

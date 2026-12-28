@@ -286,7 +286,7 @@ class AiStudioViewModel(
     val convId = _uiState.value.activeConversationId ?: return
     viewModelScope.launch {
       val md = repository.exportConversationAsMarkdown(convId)
-      onReady("DeviceGuard VM + AI Private Chat", md)
+      onReady("DeviceGuard - APK Builder Private Chat", md)
     }
   }
 

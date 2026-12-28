@@ -100,6 +100,7 @@ data class UserSettings(
   val cardBorderStyle: CardBorderStyle = CardBorderStyle.SUBTLE,
   val surfaceOpacity: Float = 1.0f,
   val fontScalePreset: FontScalePreset = FontScalePreset.STANDARD,
+  val uiScale: Float = 1.0f,
   val useMonospaceHeaders: Boolean = false,
   val offlineMode: Boolean = false,
   val autoScanOnLaunch: Boolean = true,
@@ -172,6 +173,7 @@ class UserPreferencesRepository(private val context: Context) {
     val CARD_BORDER_STYLE = stringPreferencesKey("card_border_style")
     val SURFACE_OPACITY = floatPreferencesKey("surface_opacity")
     val FONT_SCALE_PRESET = stringPreferencesKey("font_scale_preset")
+    val UI_SCALE = floatPreferencesKey("ui_scale")
     val USE_MONOSPACE_HEADERS = booleanPreferencesKey("use_monospace_headers")
     val OFFLINE_MODE = booleanPreferencesKey("offline_mode")
     val AUTO_SCAN_ON_LAUNCH = booleanPreferencesKey("auto_scan_on_launch")
@@ -238,6 +240,7 @@ class UserPreferencesRepository(private val context: Context) {
         fontScalePreset = runCatching {
           FontScalePreset.valueOf(prefs[Keys.FONT_SCALE_PRESET] ?: FontScalePreset.STANDARD.name)
         }.getOrDefault(FontScalePreset.STANDARD),
+        uiScale = (prefs[Keys.UI_SCALE] ?: 1.0f).coerceIn(0.75f, 1.30f),
         useMonospaceHeaders = prefs[Keys.USE_MONOSPACE_HEADERS] ?: false,
         offlineMode = prefs[Keys.OFFLINE_MODE] ?: false,
         autoScanOnLaunch = prefs[Keys.AUTO_SCAN_ON_LAUNCH] ?: true,
@@ -340,6 +343,10 @@ class UserPreferencesRepository(private val context: Context) {
 
   suspend fun setFontScalePreset(preset: FontScalePreset) {
     context.deviceGuardPrefsDataStore.edit { it[Keys.FONT_SCALE_PRESET] = preset.name }
+  }
+
+  suspend fun setUiScale(scale: Float) {
+    context.deviceGuardPrefsDataStore.edit { it[Keys.UI_SCALE] = scale.coerceIn(0.75f, 1.30f) }
   }
 
   suspend fun setUseMonospaceHeaders(enabled: Boolean) {

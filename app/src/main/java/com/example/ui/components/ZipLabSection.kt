@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
@@ -34,6 +35,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.core.builder.BuiltApkArtifact
+import com.example.core.builder.SavedApkProject
 import com.example.core.builder.ZipProjectAnalysis
 import com.example.ui.theme.LocalIntegrityColors
 
@@ -46,7 +48,14 @@ fun ZipToApkLabSection(
   builtApk: BuiltApkArtifact?,
   offlineMode: Boolean,
   savedGithubToken: String,
+  savedProjects: List<SavedApkProject> = emptyList(),
   onPickZip: () -> Unit,
+  onSaveCurrentProject: () -> Unit = {},
+  onLoadSavedProject: (SavedApkProject) -> Unit = {},
+  onSendSavedProjectToVm: (SavedApkProject) -> Unit = {},
+  onExportSavedProject: (SavedApkProject) -> Unit = {},
+  onShareSavedProject: (SavedApkProject) -> Unit = {},
+  onDeleteSavedProject: (SavedApkProject) -> Unit = {},
   onSaveBuildKit: () -> Unit,
   onShareBuildKit: () -> Unit,
   onCopyWorkflow: (String) -> Unit,
@@ -146,6 +155,15 @@ fun ZipToApkLabSection(
         }
       }
     }
+
+    SavedApkProjectsCard(
+      projects = savedProjects,
+      onLoadProject = onLoadSavedProject,
+      onSendToVm = onSendSavedProjectToVm,
+      onSaveCopy = onExportSavedProject,
+      onShareProject = onShareSavedProject,
+      onDeleteProject = onDeleteSavedProject,
+    )
 
     if (analysis != null) {
       val badgeColor = if (analysis.readyForBuild) palette.pass else palette.fail
@@ -298,6 +316,15 @@ fun ZipToApkLabSection(
                 ButtonLabel("Fix with AI")
               }
             }
+          }
+          Spacer(modifier = Modifier.height(8.dp))
+          GuardOutlinedButton(
+            onClick = onSaveCurrentProject,
+            modifier = Modifier.fillMaxWidth().testTag("zip_save_to_projects_button"),
+          ) {
+            Icon(Icons.Filled.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            ButtonLabel("Save to APK Projects (Reuse & Send to VM)")
           }
         }
       }

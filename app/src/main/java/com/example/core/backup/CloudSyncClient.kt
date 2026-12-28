@@ -47,7 +47,7 @@ class CloudSyncClient(
 
   fun buildEnvelopeJson(bundle: BackupPayloadBundle): String = JSONObject().apply {
     put("cloudFormat", CLOUD_FORMAT_V1)
-    put("appName", "DeviceGuard VM + AI")
+    put("appName", "DeviceGuard - APK Builder")
     put("deviceLabel", "${Build.MANUFACTURER} ${Build.MODEL}".trim())
     put("updatedAtMillis", System.currentTimeMillis())
     put("checksumSha256", bundle.checksumSha256)
@@ -137,7 +137,7 @@ class CloudSyncClient(
     if (token.isEmpty()) error("Enter a GitHub Personal Access Token (with gist scope).")
 
     val bodyObj = JSONObject().apply {
-      put("description", "DeviceGuard VM + AI encrypted/checksummed cloud backup")
+      put("description", "DeviceGuard - APK Builder encrypted/checksummed cloud backup")
       put("public", false)
       put(
         "files",
@@ -301,7 +301,7 @@ class CloudSyncClient(
 
     val payloadB64 = Base64.encodeToString(envelope.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
     val putBody = JSONObject().apply {
-      put("message", "DeviceGuard VM + AI cloud backup (${bundle.checksumSha256.take(8)})")
+      put("message", "DeviceGuard - APK Builder cloud backup (${bundle.checksumSha256.take(8)})")
       put("content", payloadB64)
       put("branch", branch)
       if (existingSha.isNotBlank()) put("sha", existingSha)
@@ -462,7 +462,7 @@ class CloudSyncClient(
     val (base, table, slot) = supabaseParts(settings)
     val row = JSONObject().apply {
       put("slot_id", slot)
-      put("app_name", "DeviceGuard VM + AI")
+      put("app_name", "DeviceGuard - APK Builder")
       put("checksum_sha256", bundle.checksumSha256)
       put("updated_at_millis", System.currentTimeMillis())
       put("payload_json", envelope)
@@ -589,7 +589,7 @@ class CloudSyncClient(
     "Accept" to "application/vnd.github+json",
     "X-GitHub-Api-Version" to "2022-11-28",
     "Content-Type" to "application/json; charset=utf-8",
-    "User-Agent" to "DeviceGuard-VM-AI-Android",
+    "User-Agent" to "DeviceGuard-APK-Builder-Android",
   )
 
   private data class HttpResponse(val code: Int, val body: String)

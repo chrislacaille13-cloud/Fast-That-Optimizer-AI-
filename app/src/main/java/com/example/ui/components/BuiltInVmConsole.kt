@@ -835,8 +835,8 @@ private fun ActiveVmPanel(
         ActiveVmSubTab.CONSOLE -> {
           val quickCommands = remember(instance.profile) {
             when (instance.profile) {
-              VmProfileType.WINDOWS -> listOf("help", "dir", "systeminfo", "ps", "ifconfig", "calc (12*8)+sqrt(64)", "hexdump /etc/sandbox.conf", "free", "df", "dryrun", "nettest", "cls")
-              else -> listOf("help", "ls -la", "tree", "ps", "ifconfig", "calc (12*8)+sqrt(64)", "hexdump /etc/sandbox.conf", "free -h", "df -h", "dryrun", "run check.sh", "nettest", "clear")
+              VmProfileType.WINDOWS -> listOf("help", "zip2apk", "dir", "systeminfo", "ps", "ifconfig", "calc (12*8)+sqrt(64)", "hexdump /etc/sandbox.conf", "free", "df", "dryrun", "nettest", "cls")
+              else -> listOf("help", "zip2apk", "ls -la", "tree", "ps", "ifconfig", "calc (12*8)+sqrt(64)", "hexdump /etc/sandbox.conf", "free -h", "df -h", "dryrun", "run check.sh", "nettest", "clear")
             }
           }
 

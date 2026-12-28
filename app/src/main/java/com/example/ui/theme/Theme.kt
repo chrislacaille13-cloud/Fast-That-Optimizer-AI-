@@ -22,6 +22,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.example.data.BackgroundStyle
 import com.example.data.CardBorderStyle
@@ -478,7 +480,15 @@ fun DeviceGuardTheme(
     monoHeaders = settings.useMonospaceHeaders,
   )
 
+  val currentDensity = LocalDensity.current
+  val uiScale = settings.uiScale.coerceIn(0.75f, 1.30f)
+  val scaledDensity = Density(
+    density = currentDensity.density * uiScale,
+    fontScale = currentDensity.fontScale * uiScale,
+  )
+
   CompositionLocalProvider(
+    LocalDensity provides scaledDensity,
     LocalIntegrityColors provides integrityColors,
     LocalThemeAtmosphere provides atmosphere,
   ) {

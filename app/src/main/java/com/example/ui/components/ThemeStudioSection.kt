@@ -97,6 +97,7 @@ fun ThemeStudioSection(
   onSetCardBorderStyle: (CardBorderStyle) -> Unit,
   onSetSurfaceOpacity: (Float) -> Unit,
   onSetFontScalePreset: (FontScalePreset) -> Unit,
+  onSetUiScale: (Float) -> Unit = {},
   onSetUseMonospaceHeaders: (Boolean) -> Unit,
   onApplyPreset: (FullThemePreset) -> Unit,
   onResetAllTheme: () -> Unit,
@@ -616,6 +617,80 @@ fun ThemeStudioSection(
                 .testTag("theme_font_${preset.name.lowercase()}"),
             )
           }
+        }
+
+        HorizontalDivider(color = palette.cardBorder)
+
+        // Full UI Density & Scaling (Scales whole app UI: buttons, cards, padding, icons & text)
+        Column {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "Full UI Density & Scale",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+              )
+              Text(
+                text = "Scale the whole interface (buttons, cards, icons, padding & layouts)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            Surface(
+              color = MaterialTheme.colorScheme.primaryContainer,
+              shape = MaterialTheme.shapes.small,
+            ) {
+              Text(
+                text = "${(settings.uiScale * 100f).roundToInt()}%",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+              )
+            }
+          }
+          Spacer(Modifier.height(8.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            val presets = listOf(
+              Triple("Compact", 0.85f, "theme_ui_scale_compact"),
+              Triple("Standard", 1.0f, "theme_ui_scale_standard"),
+              Triple("Spacious", 1.15f, "theme_ui_scale_spacious"),
+            )
+            presets.forEach { (label, scale, tag) ->
+              val isSelected = kotlin.math.abs(settings.uiScale - scale) < 0.03f
+              FilterChip(
+                selected = isSelected,
+                onClick = { onSetUiScale(scale) },
+                label = { Text(label, maxLines = 1, softWrap = false) },
+                colors = FilterChipDefaults.filterChipColors(
+                  selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                  selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+                modifier = Modifier
+                  .weight(1f)
+                  .testTag(tag),
+              )
+            }
+          }
+          Spacer(Modifier.height(6.dp))
+          Slider(
+            value = settings.uiScale,
+            onValueChange = onSetUiScale,
+            valueRange = 0.75f..1.30f,
+            steps = 10,
+            colors = SliderDefaults.colors(
+              thumbColor = MaterialTheme.colorScheme.primary,
+              activeTrackColor = MaterialTheme.colorScheme.primary,
+            ),
+            modifier = Modifier.testTag("theme_ui_scale_slider"),
+          )
         }
 
         Row(
