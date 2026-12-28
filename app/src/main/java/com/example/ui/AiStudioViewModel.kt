@@ -17,6 +17,7 @@ import com.example.data.SecurityAndAiRepository
 import com.example.data.local.AiConversationEntity
 import com.example.data.local.AiMessageEntity
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.AspectRatio
@@ -111,6 +112,9 @@ class AiStudioViewModel(
   val events: SharedFlow<String> = _events.asSharedFlow()
 
   private var generationJob: Job? = null
+
+  private fun isFirebaseConfigured(): Boolean =
+    runCatching { FirebaseApp.getApps(getApplication()).isNotEmpty() }.getOrDefault(false)
 
   private fun createTextModel(modelName: String, level: ThinkingLevel, mode: AiStudioMode): GenerativeModel =
     Firebase.ai.generativeModel(
@@ -391,6 +395,14 @@ class AiStudioViewModel(
     imagePath: String?,
     skipInsertUser: Boolean = false,
   ) {
+    if (!isFirebaseConfigured()) {
+      _uiState.update {
+        it.copy(
+          errorMessage = "Cloud AI isn't configured in this APK build (missing google-services.json). All local optimizer, scanner, app manager, and ZIP backup tools work offline.",
+        )
+      }
+      return
+    }
     generationJob = viewModelScope.launch {
       _uiState.update { it.copy(isGenerating = true, streamingText = "", errorMessage = null) }
       try {
@@ -467,6 +479,14 @@ class AiStudioViewModel(
     aspectChoice: ImageAspectChoice,
     skipInsertUser: Boolean = false,
   ) {
+    if (!isFirebaseConfigured()) {
+      _uiState.update {
+        it.copy(
+          errorMessage = "AI image generation isn't configured in this APK build (missing google-services.json). All local optimizer, scanner, app manager, and ZIP backup tools work offline.",
+        )
+      }
+      return
+    }
     generationJob = viewModelScope.launch {
       _uiState.update { it.copy(isGeneratingImage = true, errorMessage = null) }
       try {

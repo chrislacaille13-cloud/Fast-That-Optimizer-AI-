@@ -7,6 +7,7 @@ import com.example.R
 import com.example.core.firebase.OperationType
 import com.example.core.firebase.handleFirestoreError
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -30,14 +31,23 @@ sealed interface CloudBackupsStreamState {
 
 class CloudBackupRepository(private val context: Context) {
 
+  private fun isFirebaseReady(): Boolean =
+    runCatching { FirebaseApp.getApps(context).isNotEmpty() }.getOrDefault(false)
+
+  private fun safeCurrentUser() =
+    if (isFirebaseReady()) runCatching { Firebase.auth.currentUser }.getOrNull() else null
+
   private val firestore: FirebaseFirestore by lazy {
+    if (!isFirebaseReady()) {
+      throw IllegalStateException("Cloud backup is not configured for this build.")
+    }
     val resId = context.resources.getIdentifier("firestore_database_id", "string", context.packageName)
     val dbId = if (resId != 0) runCatching { context.getString(resId) }.getOrDefault("") else ""
     if (dbId.isNotBlank()) FirebaseFirestore.getInstance(dbId) else throw IllegalStateException("Cloud backup is not configured for this build.")
   }
 
   private fun requireUserId(): String =
-    Firebase.auth.currentUser?.uid ?: throw IllegalStateException("Please sign in with Google first.")
+    safeCurrentUser()?.uid ?: throw IllegalStateException("Please sign in with Google first.")
 
   private fun deviceModelLabel(): String =
     "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android Device" }.take(120)
@@ -72,13 +82,13 @@ class CloudBackupRepository(private val context: Context) {
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.WRITE, "users/${Firebase.auth.currentUser?.uid}")
+      handleFirestoreError(e, OperationType.WRITE, "users/${safeCurrentUser()?.uid}")
       Result.failure(e)
     }
   }
 
   fun observeBackups(): Flow<CloudBackupsStreamState> {
-    val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+    val uid = safeCurrentUser()?.uid
       ?: return kotlinx.coroutines.flow.flowOf(CloudBackupsStreamState.SignedOut)
 
     val path = "users/$uid/backups"
@@ -162,7 +172,7 @@ class CloudBackupRepository(private val context: Context) {
             )
           ).await()
         } else {
-          upsertUserProfile(Firebase.auth.currentUser?.displayName)
+          upsertUserProfile(safeCurrentUser()?.displayName)
           profileRef.update(
             mapOf(
               "lastBackupAt" to FieldValue.serverTimestamp(),
@@ -176,7 +186,7 @@ class CloudBackupRepository(private val context: Context) {
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.CREATE, "users/${Firebase.auth.currentUser?.uid}/backups")
+      handleFirestoreError(e, OperationType.CREATE, "users/${safeCurrentUser()?.uid}/backups")
       Result.failure(e)
     }
   }
@@ -200,7 +210,7 @@ class CloudBackupRepository(private val context: Context) {
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.UPDATE, "users/${Firebase.auth.currentUser?.uid}/backups/$backupId")
+      handleFirestoreError(e, OperationType.UPDATE, "users/${safeCurrentUser()?.uid}/backups/$backupId")
       Result.failure(e)
     }
   }
@@ -218,7 +228,7 @@ class CloudBackupRepository(private val context: Context) {
     } catch (e: CancellationException) {
       throw e
     } catch (e: Exception) {
-      handleFirestoreError(e, OperationType.DELETE, "users/${Firebase.auth.currentUser?.uid}/backups/$backupId")
+      handleFirestoreError(e, OperationType.DELETE, "users/${safeCurrentUser()?.uid}/backups/$backupId")
       Result.failure(e)
     }
   }
