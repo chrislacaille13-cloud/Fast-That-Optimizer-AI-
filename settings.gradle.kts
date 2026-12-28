@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "DeviceGuard VM + AI"
+rootProject.name = "DeviceGuard - APK Builder"
 
 include(":app")

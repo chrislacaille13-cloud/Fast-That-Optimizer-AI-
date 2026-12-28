@@ -19,10 +19,10 @@ import org.robolectric.annotation.Config
 class ExampleRobolectricTest {
 
   @Test
-  fun `app name matches DeviceGuard VM + AI and flagship nav labels exist`() {
+  fun `app name matches DeviceGuard - APK Builder and flagship nav labels exist`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
-    assertEquals("DeviceGuard VM + AI", appName)
+    assertEquals("DeviceGuard - APK Builder", appName)
     assertEquals("ZIP→APK", context.getString(R.string.nav_lab))
     assertEquals("Builder", context.getString(R.string.nav_ai))
   }

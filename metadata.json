@@ -1,6 +1,6 @@
 {
-  "name": "DeviceGuard VM + AI",
-  "description": "DeviceGuard VM + AI: 100% local device security audit, offline & optional online AI full-app builder, 90-144Hz performance tuner, microG-RE hub, ZIP-to-APK kit, full-screen VMs, and Theme Studio.",
+  "name": "DeviceGuard - APK Builder",
+  "description": "DeviceGuard - APK Builder: 100% local device security audit, offline & optional online AI full-app builder, 90-144Hz performance tuner, microG-RE hub, ZIP-to-APK kit, full-screen VMs, and Theme Studio.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

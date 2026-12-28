@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">DeviceGuard VM + AI</string>
+    <string name="app_name">DeviceGuard - APK Builder</string>
     <string name="nav_verify">Verify</string>
     <string name="nav_checks">Checks</string>
     <string name="nav_restore">Restore</string>
