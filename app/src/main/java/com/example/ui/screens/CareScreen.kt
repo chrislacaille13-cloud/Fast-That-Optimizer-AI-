@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -23,8 +24,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.BatteryChargingFull
@@ -51,6 +54,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -135,16 +139,31 @@ fun CareScreen(
   onToggleFpsMeter: () -> Unit = {},
   onFpsSample: (Float, Float) -> Unit = { _, _ -> },
   onRunBenchmark: () -> Unit = {},
+  onBack: (() -> Unit)? = null,
+  resetTick: Int = 0,
   modifier: Modifier = Modifier,
 ) {
+  if (onBack != null) {
+    BackHandler(onBack = onBack)
+  }
+
   val palette = LocalIntegrityColors.current
   var showSensors by remember { mutableStateOf(false) }
+  val listState = rememberLazyListState()
+
+  LaunchedEffect(resetTick) {
+    if (resetTick > 0) {
+      showSensors = false
+      listState.scrollToItem(0)
+    }
+  }
 
   Box(
     contentAlignment = Alignment.TopCenter,
     modifier = modifier.fillMaxSize(),
   ) {
     LazyColumn(
+      state = listState,
       contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
       modifier = Modifier
@@ -157,6 +176,19 @@ fun CareScreen(
           verticalAlignment = Alignment.CenterVertically,
           modifier = Modifier.fillMaxWidth(),
         ) {
+          if (onBack != null) {
+            GuardIconButton(
+              onClick = onBack,
+              modifier = Modifier.testTag("care_back_button"),
+            ) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
+                tint = MaterialTheme.colorScheme.onSurface,
+              )
+            }
+            Spacer(modifier = Modifier.width(2.dp))
+          }
           Column(modifier = Modifier.weight(1f)) {
             Text(
               text = "LIVE TELEMETRY",

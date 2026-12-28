@@ -2,6 +2,7 @@ package com.example.di
 
 import android.content.Context
 import com.example.core.apps.AppManagerInspector
+import com.example.core.auth.LocalAccountManager
 import com.example.core.backup.LocalBackupManager
 import com.example.core.benchmark.PerformanceBenchmarkEngine
 import com.example.core.builder.ZipProjectAnalyzer
@@ -22,6 +23,7 @@ class AppContainer(context: Context) {
   val repository: DeviceGuardRepository = DeviceGuardRepository(database.deviceGuardDao())
   val securityAndAiRepository: SecurityAndAiRepository = SecurityAndAiRepository(database.deviceGuardDao())
   val preferencesRepository: UserPreferencesRepository = UserPreferencesRepository(appContext)
+  val localAccountManager: LocalAccountManager = LocalAccountManager(appContext)
   val cloudBackupRepository: CloudBackupRepository = CloudBackupRepository(appContext)
   val localBackupManager: LocalBackupManager = LocalBackupManager(
     context = appContext,

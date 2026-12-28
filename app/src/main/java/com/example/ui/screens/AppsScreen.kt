@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
@@ -22,9 +23,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Apps
@@ -51,6 +54,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -123,13 +127,30 @@ fun AppsScreen(
   onToggleMicroGStep: (String, Boolean) -> Unit,
   onOpenSettings: () -> Unit,
   onOpenVirusScanner: () -> Unit = {},
+  onBack: (() -> Unit)? = null,
+  resetTick: Int = 0,
   modifier: Modifier = Modifier,
 ) {
+  if (onBack != null) {
+    BackHandler(onBack = onBack)
+  }
+
   val palette = LocalIntegrityColors.current
   var selectedSection by remember { mutableStateOf(AppsTabSection.INSTALLED) }
   var searchQuery by remember { mutableStateOf("") }
   var sortMode by remember { mutableStateOf(AppSortMode.NAME) }
   var expandedPkg by remember { mutableStateOf<String?>(null) }
+  val appsListState = rememberLazyListState()
+
+  LaunchedEffect(resetTick) {
+    if (resetTick > 0) {
+      selectedSection = AppsTabSection.INSTALLED
+      searchQuery = ""
+      sortMode = AppSortMode.NAME
+      expandedPkg = null
+      appsListState.scrollToItem(0)
+    }
+  }
 
   val installedCount = remember(apps) { apps.count { it.sourceCategory == AppSourceCategory.INSTALLED } }
   val playStoreCount = remember(apps) { apps.count { it.sourceCategory == AppSourceCategory.PLAY_STORE } }
@@ -167,8 +188,21 @@ fun AppsScreen(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
           .fillMaxWidth()
-          .padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 6.dp),
+          .padding(start = if (onBack != null) 4.dp else 16.dp, end = 8.dp, top = 16.dp, bottom = 6.dp),
       ) {
+        if (onBack != null) {
+          GuardIconButton(
+            onClick = onBack,
+            modifier = Modifier.testTag("apps_back_button"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+              contentDescription = "Back",
+              tint = MaterialTheme.colorScheme.onSurface,
+            )
+          }
+          Spacer(modifier = Modifier.width(2.dp))
+        }
         Column(modifier = Modifier.weight(1f)) {
           Text(
             text = "PACKAGE INVENTORY",
@@ -331,6 +365,7 @@ fun AppsScreen(
           }
         } else {
           LazyColumn(
+            state = appsListState,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize(),

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -25,9 +26,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.ContentCopy
@@ -50,6 +53,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +75,7 @@ import com.example.core.scanner.OemPlaybookProvider
 import com.example.ui.IntegrityUiState
 import com.example.ui.components.ButtonLabel
 import com.example.ui.components.GuardButton
+import com.example.ui.components.GuardIconButton
 import com.example.ui.components.GuardOutlinedButton
 import com.example.ui.components.GuardTextButton
 import com.example.ui.components.RescanPromptBanner
@@ -89,9 +94,22 @@ fun RestoreScreen(
   onCopyCommand: (String) -> Unit,
   onRunScan: () -> Unit,
   onDismissRescanPrompt: () -> Unit,
+  onBack: (() -> Unit)? = null,
+  resetTick: Int = 0,
   modifier: Modifier = Modifier,
 ) {
+  if (onBack != null) {
+    BackHandler(onBack = onBack)
+  }
+
   val palette = LocalIntegrityColors.current
+  val listState = rememberLazyListState()
+  LaunchedEffect(resetTick) {
+    if (resetTick > 0) {
+      listState.scrollToItem(0)
+    }
+  }
+
   val playbook = OemPlaybookProvider.getById(uiState.selectedPlaybookId)
   val completedInBook = playbook.steps.count { it.id in completedStepIds }
   val bookProgress = if (playbook.steps.isEmpty()) 0f else completedInBook.toFloat() / playbook.steps.size.toFloat()
@@ -110,12 +128,40 @@ fun RestoreScreen(
     modifier = modifier.fillMaxSize(),
   ) {
     LazyColumn(
-      contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+      state = listState,
+      contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
       verticalArrangement = Arrangement.spacedBy(14.dp),
       modifier = Modifier
         .fillMaxSize()
         .widthIn(max = 720.dp),
     ) {
+      if (onBack != null) {
+        item {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+          ) {
+            GuardIconButton(
+              onClick = onBack,
+              modifier = Modifier.testTag("restore_back_button"),
+            ) {
+              Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
+                tint = MaterialTheme.colorScheme.onSurface,
+              )
+            }
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+              text = stringResource(R.string.nav_restore),
+              style = MaterialTheme.typography.titleLarge,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onBackground,
+            )
+          }
+        }
+      }
+
       // Hero Banner with generated artwork
       item {
         Surface(

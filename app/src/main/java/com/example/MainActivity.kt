@@ -54,6 +54,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -80,6 +81,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.core.auth.GoogleAuthHelper
+import com.example.core.auth.LocalAccount
 import com.example.core.firebase.configureAppCheck
 import com.example.core.model.RemediationActionType
 import com.example.core.optimizer.OptimizerProfile
@@ -210,7 +212,9 @@ class MainActivity : ComponentActivity() {
           if (isFirebaseReady) runCatching { Firebase.auth.currentUser }.getOrNull() else null
         )
       }
-      var skipLogin by rememberSaveable { mutableStateOf(!isFirebaseReady) }
+      val localAccount by appContainer.localAccountManager.activeAccount
+        .collectAsStateWithLifecycle(initialValue = null)
+      var skipLogin by rememberSaveable { mutableStateOf(false) }
       val scope = rememberCoroutineScope()
 
       DisposableEffect(isFirebaseReady) {
@@ -236,16 +240,22 @@ class MainActivity : ComponentActivity() {
           customAccentColor = customAccent,
         ) {
           val signedInUser = currentUser
-          if (signedInUser == null && !skipLogin) {
+          val activeLocal = localAccount
+          if (signedInUser == null && activeLocal == null && !skipLogin) {
             AuthScreen(
+              localAccountManager = appContainer.localAccountManager,
+              isGoogleAvailable = isFirebaseReady,
               onSignedIn = { user ->
                 currentUser = user
+                skipLogin = false
+              },
+              onLocalSignedIn = {
                 skipLogin = false
               },
               onSkip = { skipLogin = true },
             )
           } else {
-            val sessionKey = signedInUser?.uid ?: "guest"
+            val sessionKey = signedInUser?.uid ?: activeLocal?.let { "local:${it.identifier}" } ?: "guest"
             key(sessionKey) {
               val backupViewModel: BackupAndAccountViewModel = viewModel(
                 key = sessionKey,
@@ -257,10 +267,15 @@ class MainActivity : ComponentActivity() {
               )
               DeviceGuardApp(
                 currentUser = signedInUser,
+                localAccount = activeLocal,
+                isGoogleAvailable = isFirebaseReady,
                 onRequestSignIn = { skipLogin = false },
                 onSignOut = {
                   scope.launch {
-                    GoogleAuthHelper.signOut(context)
+                    if (isFirebaseReady) {
+                      GoogleAuthHelper.signOut(context)
+                    }
+                    appContainer.localAccountManager.signOut()
                     currentUser = null
                     skipLogin = false
                   }
@@ -283,6 +298,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun DeviceGuardApp(
   currentUser: FirebaseUser?,
+  localAccount: LocalAccount?,
+  isGoogleAvailable: Boolean,
   onRequestSignIn: () -> Unit,
   onSignOut: () -> Unit,
   viewModel: IntegrityViewModel,
@@ -335,12 +352,28 @@ private fun DeviceGuardApp(
   val isSettingsScreen = currentDestination?.route == ROUTE_SETTINGS
   val issueCount = uiState.priorityIssues.size
   val bottomBarTabs = remember { DeviceGuardTab.entries.filter { it.showInBottomBar } }
+  val tabResetTicks = remember { mutableStateMapOf<DeviceGuardTab, Int>() }
 
   val navigateToTab: (DeviceGuardTab) -> Unit = { tab ->
+    tabResetTicks[tab] = (tabResetTicks[tab] ?: 0) + 1
+    when (tab) {
+      DeviceGuardTab.CHECKS -> viewModel.selectFilter(CheckFilter.ALL)
+      DeviceGuardTab.LAB -> labViewModel.selectTab(LabTab.VIRUS_SCANNER)
+      else -> Unit
+    }
     navController.navigate(tab.route) {
-      popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+      popUpTo(navController.graph.findStartDestination().id) {
+        inclusive = (tab == DeviceGuardTab.VERIFY)
+        saveState = false
+      }
       launchSingleTop = true
-      restoreState = true
+      restoreState = false
+    }
+  }
+
+  val navigateBack: () -> Unit = {
+    if (!navController.popBackStack()) {
+      navigateToTab(DeviceGuardTab.VERIFY)
     }
   }
 
@@ -479,6 +512,7 @@ private fun DeviceGuardApp(
                   viewModel.refreshDeviceCare()
                 }
               },
+              resetTick = tabResetTicks[DeviceGuardTab.VERIFY] ?: 0,
             )
           }
           composable(DeviceGuardTab.CHECKS.route) {
@@ -493,7 +527,7 @@ private fun DeviceGuardApp(
                   onNavigateToRestore = { navigateToTab(DeviceGuardTab.RESTORE) },
                 )
               },
-              onBack = if (!useRail) { { navController.popBackStack() } } else null,
+              onBack = navigateBack,
             )
           }
           composable(DeviceGuardTab.LAB.route) {
@@ -529,7 +563,7 @@ private fun DeviceGuardApp(
                 navigateToTab(DeviceGuardTab.AI)
               },
               onShareFile = appContainer.remediationExecutor::shareFile,
-              onBack = if (!useRail) { { navController.popBackStack() } } else null,
+              onBack = navigateBack,
             )
           }
           composable(DeviceGuardTab.APPS.route) {
@@ -548,6 +582,8 @@ private fun DeviceGuardApp(
               onToggleMicroGStep = viewModel::togglePlaybookStep,
               onOpenSettings = openSettings,
               onOpenVirusScanner = { openLab(LabTab.VIRUS_SCANNER) },
+              onBack = navigateBack,
+              resetTick = tabResetTicks[DeviceGuardTab.APPS] ?: 0,
             )
           }
           composable(DeviceGuardTab.CARE.route) {
@@ -576,6 +612,8 @@ private fun DeviceGuardApp(
               onToggleFpsMeter = optimizerViewModel::toggleFpsMeter,
               onFpsSample = optimizerViewModel::recordFpsSample,
               onRunBenchmark = optimizerViewModel::runBenchmark,
+              onBack = navigateBack,
+              resetTick = tabResetTicks[DeviceGuardTab.CARE] ?: 0,
             )
           }
           composable(DeviceGuardTab.RESTORE.route) {
@@ -591,6 +629,8 @@ private fun DeviceGuardApp(
               onCopyCommand = { cmd -> viewModel.copyText("Restore Command", cmd, copiedCommandMsg) },
               onRunScan = viewModel::runDeepScan,
               onDismissRescanPrompt = viewModel::dismissRescanPrompt,
+              onBack = navigateBack,
+              resetTick = tabResetTicks[DeviceGuardTab.RESTORE] ?: 0,
             )
           }
           composable(DeviceGuardTab.AI.route) {
@@ -629,6 +669,8 @@ private fun DeviceGuardApp(
               onCopyText = { text -> viewModel.copyText("Fast-Test Optimizer (AI)", text, "Copied to clipboard") },
               onShareText = { text -> viewModel.sharePlainText("Fast-Test Optimizer (AI)", text) },
               onOpenSettings = openSettings,
+              onBack = navigateBack,
+              resetTick = tabResetTicks[DeviceGuardTab.AI] ?: 0,
             )
           }
           composable(DeviceGuardTab.BACKUP.route) {
@@ -636,9 +678,11 @@ private fun DeviceGuardApp(
             val cloudBackupsState by backupViewModel.cloudBackupsState.collectAsStateWithLifecycle()
             BackupScreen(
               currentUser = currentUser,
+              localAccount = localAccount,
+              isGoogleAvailable = isGoogleAvailable,
               uiState = backupUiState,
               cloudState = cloudBackupsState,
-              onBack = { navController.popBackStack() },
+              onBack = navigateBack,
               onSignInClick = onRequestSignIn,
               onSignOut = onSignOut,
               onBackupToGoogleAccount = backupViewModel::backupAppToGoogleAccount,
@@ -661,14 +705,14 @@ private fun DeviceGuardApp(
               onDeleteScan = viewModel::deleteScan,
               onClearAll = viewModel::clearAllHistory,
               onOpenSettings = openSettings,
-              onBack = { navController.popBackStack() },
+              onBack = navigateBack,
             )
           }
           composable(ROUTE_SETTINGS) {
             SettingsScreen(
               settings = userSettings,
               hasCurrentScan = uiState.currentScan != null,
-              onBack = { navController.popBackStack() },
+              onBack = navigateBack,
               onSetThemeMode = viewModel::setThemeMode,
               onSetCustomAccent = viewModel::setCustomAccentArgb,
               onSetAutoScan = viewModel::setAutoScanOnLaunch,

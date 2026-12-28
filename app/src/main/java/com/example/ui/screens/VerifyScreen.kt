@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -50,6 +51,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -100,9 +102,16 @@ fun VerifyScreen(
   performanceMode: com.example.data.PerformanceMode = com.example.data.PerformanceMode.STANDARD,
   onCyclePerformanceMode: () -> Unit = {},
   onQuickFastOptimize: () -> Unit = {},
+  resetTick: Int = 0,
   modifier: Modifier = Modifier,
 ) {
   val palette = LocalIntegrityColors.current
+  val listState = rememberLazyListState()
+  LaunchedEffect(resetTick) {
+    if (resetTick > 0) {
+      listState.scrollToItem(0)
+    }
+  }
   val fastHome = com.example.ui.theme.LocalFastHomeMode.current
   val scan = uiState.currentScan
   val progressFraction = uiState.scanProgress?.let {
@@ -131,6 +140,7 @@ fun VerifyScreen(
       ),
   ) {
     LazyColumn(
+      state = listState,
       contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
       modifier = Modifier

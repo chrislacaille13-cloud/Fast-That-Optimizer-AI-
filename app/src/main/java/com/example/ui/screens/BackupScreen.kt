@@ -60,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.core.auth.LocalAccount
 import com.example.data.cloud.CloudBackup
 import com.example.data.cloud.CloudBackupsStreamState
 import com.example.ui.BackupUiState
@@ -78,6 +79,8 @@ import java.util.Locale
 @Composable
 fun BackupScreen(
   currentUser: FirebaseUser?,
+  localAccount: LocalAccount? = null,
+  isGoogleAvailable: Boolean = true,
   uiState: BackupUiState,
   cloudState: CloudBackupsStreamState,
   onBack: () -> Unit,
@@ -261,10 +264,10 @@ fun BackupScreen(
 
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = if (currentUser != null) {
-                  currentUser.displayName?.ifBlank { "Google User" } ?: "Google User"
-                } else {
-                  "Not signed in"
+                text = when {
+                  currentUser != null -> currentUser.displayName?.ifBlank { "Google User" } ?: "Google User"
+                  localAccount != null -> localAccount.displayName
+                  else -> "Not signed in"
                 },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
@@ -272,7 +275,11 @@ fun BackupScreen(
                 overflow = TextOverflow.Ellipsis,
               )
               Text(
-                text = currentUser?.email ?: "Local mode — cloud backup optional",
+                text = when {
+                  currentUser != null -> "${currentUser.email ?: "Google Account"} • Cloud Ready"
+                  localAccount != null -> "${localAccount.identifier} • Local Account (Offline)"
+                  else -> "Guest mode — sign in or use ZIP backup"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -280,7 +287,7 @@ fun BackupScreen(
               )
             }
 
-            if (currentUser != null) {
+            if (currentUser != null || localAccount != null) {
               GuardOutlinedButton(
                 onClick = onSignOut,
                 modifier = Modifier.testTag("sign_out_button"),
@@ -398,20 +405,26 @@ fun BackupScreen(
                   )
                   Spacer(modifier = Modifier.width(10.dp))
                   Text(
-                    text = "Google Account cloud backup is optional. Sign in anytime to save and sync your data across devices — or use Local, Drive & OneDrive ZIP backups below without signing in.",
+                    text = if (isGoogleAvailable) {
+                      "Google Account cloud backup is optional. Sign in anytime to save and sync your data across devices — or use Local, Drive & OneDrive ZIP backups below without Google."
+                    } else {
+                      "This APK build does not include Google/Firebase config (google-services.json), so Google Cloud Sync is disabled here. Your Local Account plus Local ZIP, Phone Folder Archive, and Drive/OneDrive Share below all work completely offline."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                   )
                 }
-                GuardOutlinedButton(
-                  onClick = onSignInClick,
-                  modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("cloud_section_sign_in_button"),
-                ) {
-                  Icon(imageVector = Icons.Filled.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
-                  Spacer(modifier = Modifier.width(8.dp))
-                  ButtonLabel(text = "Sign In with Google for Cloud Backup")
+                if (isGoogleAvailable) {
+                  GuardOutlinedButton(
+                    onClick = onSignInClick,
+                    modifier = Modifier
+                      .fillMaxWidth()
+                      .testTag("cloud_section_sign_in_button"),
+                  ) {
+                    Icon(imageVector = Icons.Filled.AccountCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    ButtonLabel(text = "Sign In with Google for Cloud Backup")
+                  }
                 }
               }
             }

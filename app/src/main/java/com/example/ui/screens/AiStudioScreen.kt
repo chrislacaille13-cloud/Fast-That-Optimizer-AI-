@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.app.Activity
 import android.content.Intent
 import android.speech.RecognizerIntent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -29,6 +30,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.AttachFile
@@ -111,12 +113,26 @@ fun AiStudioScreen(
   onCopyText: (String) -> Unit,
   onShareText: (String) -> Unit,
   onOpenSettings: () -> Unit,
+  onBack: (() -> Unit)? = null,
+  resetTick: Int = 0,
   modifier: Modifier = Modifier,
 ) {
+  if (onBack != null) {
+    BackHandler(onBack = onBack)
+  }
+
   val palette = LocalIntegrityColors.current
   var showHistorySheet by remember { mutableStateOf(false) }
   var showAttachMenu by remember { mutableStateOf(false) }
   val listState = rememberLazyListState()
+
+  LaunchedEffect(resetTick) {
+    if (resetTick > 0) {
+      showHistorySheet = false
+      showAttachMenu = false
+      listState.scrollToItem(0)
+    }
+  }
 
   val photoPicker = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.PickVisualMedia()
@@ -162,8 +178,21 @@ fun AiStudioScreen(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
           .fillMaxWidth()
-          .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+          .padding(start = if (onBack != null) 4.dp else 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
       ) {
+        if (onBack != null) {
+          GuardIconButton(
+            onClick = onBack,
+            modifier = Modifier.testTag("ai_back_button"),
+          ) {
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+              contentDescription = "Back",
+              tint = MaterialTheme.colorScheme.onSurface,
+            )
+          }
+          Spacer(modifier = Modifier.width(2.dp))
+        }
         Box(
           contentAlignment = Alignment.Center,
           modifier = Modifier
