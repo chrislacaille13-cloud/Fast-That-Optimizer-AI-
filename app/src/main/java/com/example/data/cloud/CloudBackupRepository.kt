@@ -76,7 +76,7 @@ class CloudBackupRepository(private val context: Context) {
   }
 
   fun observeBackups(): Flow<CloudBackupsStreamState> {
-    val uid = Firebase.auth.currentUser?.uid
+    val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
       ?: return kotlinx.coroutines.flow.flowOf(CloudBackupsStreamState.SignedOut)
 
     val path = "users/$uid/backups"

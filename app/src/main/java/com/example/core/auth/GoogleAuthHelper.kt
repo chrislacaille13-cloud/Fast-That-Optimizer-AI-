@@ -45,7 +45,8 @@ object GoogleAuthHelper {
    * Silent auto sign-in for returning users using GetGoogleIdOption (one option per request).
    */
   suspend fun attemptAutoSignIn(context: Context): FirebaseUser? {
-    val existing = Firebase.auth.currentUser
+    if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) return null
+    val existing = runCatching { Firebase.auth.currentUser }.getOrNull()
     if (existing != null) return existing
     val activity = context.findActivity() ?: return null
     val serverClientId = runCatching {
@@ -85,6 +86,9 @@ object GoogleAuthHelper {
    * Interactive Google Sign-In button handler using GetSignInWithGoogleOption (one option per request).
    */
   suspend fun signInWithGoogle(context: Context): AuthResult {
+    if (com.google.firebase.FirebaseApp.getApps(context).isEmpty()) {
+      return AuthResult.Error("Google Sign-In is unavailable in this build (missing google-services.json). Tap Skip to use all local features.")
+    }
     val activity = context.findActivity()
       ?: return AuthResult.Error("Unable to access current window for Google Sign-In.")
     val serverClientId = runCatching {

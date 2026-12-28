@@ -201,12 +201,20 @@ class MainActivity : ComponentActivity() {
       }
 
       val customAccent = userSettings.customAccentArgb?.let { Color(it.toInt()) }
-      var currentUser by remember { mutableStateOf<FirebaseUser?>(Firebase.auth.currentUser) }
-      var skipLogin by rememberSaveable { mutableStateOf(false) }
-      val scope = rememberCoroutineScope()
       val context = LocalContext.current
+      val isFirebaseReady = remember {
+        runCatching { com.google.firebase.FirebaseApp.getApps(context).isNotEmpty() }.getOrDefault(false)
+      }
+      var currentUser by remember {
+        mutableStateOf<FirebaseUser?>(
+          if (isFirebaseReady) runCatching { Firebase.auth.currentUser }.getOrNull() else null
+        )
+      }
+      var skipLogin by rememberSaveable { mutableStateOf(!isFirebaseReady) }
+      val scope = rememberCoroutineScope()
 
-      DisposableEffect(Unit) {
+      DisposableEffect(isFirebaseReady) {
+        if (!isFirebaseReady) return@DisposableEffect onDispose {}
         val listener = FirebaseAuth.AuthStateListener { auth ->
           currentUser = auth.currentUser
         }
@@ -214,8 +222,8 @@ class MainActivity : ComponentActivity() {
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
       }
 
-      LaunchedEffect(Unit) {
-        if (currentUser == null) {
+      LaunchedEffect(isFirebaseReady) {
+        if (isFirebaseReady && currentUser == null) {
           GoogleAuthHelper.attemptAutoSignIn(context)?.let { user ->
             currentUser = user
           }

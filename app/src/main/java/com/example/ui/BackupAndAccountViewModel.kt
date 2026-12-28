@@ -42,12 +42,14 @@ class BackupAndAccountViewModel(
   private val _uiState = MutableStateFlow(BackupUiState())
   val uiState: StateFlow<BackupUiState> = _uiState.asStateFlow()
 
+  private fun safeCurrentUser() = runCatching { Firebase.auth.currentUser }.getOrNull()
+
   val cloudBackupsState: StateFlow<CloudBackupsStreamState> =
     cloudBackupRepository.observeBackups()
       .stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = if (Firebase.auth.currentUser != null) {
+        initialValue = if (safeCurrentUser() != null) {
           CloudBackupsStreamState.Loading
         } else {
           CloudBackupsStreamState.SignedOut
@@ -56,9 +58,9 @@ class BackupAndAccountViewModel(
 
   init {
     viewModelScope.launch {
-      val name = Firebase.auth.currentUser?.displayName
-      if (Firebase.auth.currentUser != null) {
-        cloudBackupRepository.upsertUserProfile(name)
+      val user = safeCurrentUser()
+      if (user != null) {
+        cloudBackupRepository.upsertUserProfile(user.displayName)
       }
     }
   }
@@ -73,7 +75,7 @@ class BackupAndAccountViewModel(
 
   fun backupAppToGoogleAccount(customLabel: String = "") {
     if (_uiState.value.isBusy) return
-    if (Firebase.auth.currentUser == null) {
+    if (safeCurrentUser() == null) {
       _uiState.update {
         it.copy(errorMessage = "Sign in with Google first to save backups to your Google account.")
       }
