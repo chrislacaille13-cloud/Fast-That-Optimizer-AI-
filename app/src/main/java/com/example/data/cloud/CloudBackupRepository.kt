@@ -31,7 +31,9 @@ sealed interface CloudBackupsStreamState {
 class CloudBackupRepository(private val context: Context) {
 
   private val firestore: FirebaseFirestore by lazy {
-    FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))
+    val resId = context.resources.getIdentifier("firestore_database_id", "string", context.packageName)
+    val dbId = if (resId != 0) runCatching { context.getString(resId) }.getOrDefault("") else ""
+    if (dbId.isNotBlank()) FirebaseFirestore.getInstance(dbId) else throw IllegalStateException("Cloud backup is not configured for this build.")
   }
 
   private fun requireUserId(): String =

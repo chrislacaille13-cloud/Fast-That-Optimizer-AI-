@@ -41,6 +41,11 @@ object GoogleAuthHelper {
 
   private const val TAG = "GoogleAuthHelper"
 
+  private fun resolveWebClientId(context: Context): String {
+    val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+    return if (resId != 0) runCatching { context.getString(resId) }.getOrDefault("") else ""
+  }
+
   /**
    * Silent auto sign-in for returning users using GetGoogleIdOption (one option per request).
    */
@@ -49,9 +54,7 @@ object GoogleAuthHelper {
     val existing = runCatching { Firebase.auth.currentUser }.getOrNull()
     if (existing != null) return existing
     val activity = context.findActivity() ?: return null
-    val serverClientId = runCatching {
-      context.getString(R.string.default_web_client_id)
-    }.getOrNull().orEmpty()
+    val serverClientId = resolveWebClientId(context)
     if (serverClientId.isBlank()) return null
 
     return try {
@@ -91,9 +94,7 @@ object GoogleAuthHelper {
     }
     val activity = context.findActivity()
       ?: return AuthResult.Error("Unable to access current window for Google Sign-In.")
-    val serverClientId = runCatching {
-      context.getString(R.string.default_web_client_id)
-    }.getOrNull().orEmpty()
+    val serverClientId = resolveWebClientId(context)
     if (serverClientId.isBlank()) {
       return AuthResult.Error("Google Sign-In is not configured for this build.")
     }
